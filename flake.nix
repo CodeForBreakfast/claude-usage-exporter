@@ -13,7 +13,7 @@
 
         claude-usage-exporter = pkgs.buildGoModule {
           pname = "claude-usage-exporter";
-          version = "0.2.0";
+          version = "0.3.0";
           src = ./.;
           # Run `nix build` once to get the correct hash from the error message.
           vendorHash = "sha256-uizqCZGsRgVJx6a+0m6YlXyhEx7VMt7N4WBXLZo6658=";
