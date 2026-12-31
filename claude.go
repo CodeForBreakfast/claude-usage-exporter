@@ -7,7 +7,10 @@ import (
 	"time"
 )
 
-const claudeBaseURL = "https://claude.ai"
+const (
+	claudeBaseURL = "https://claude.ai"
+	userAgent     = "claude-usage-exporter/0.1"
+)
 
 type usageWindow struct {
 	Utilization float64 `json:"utilization"`
@@ -28,7 +31,7 @@ func fetchUsage(acc Account) (*usageResponse, error) {
 		return nil, err
 	}
 	req.Header.Set("Cookie", "sessionKey="+acc.SessionKey)
-	req.Header.Set("User-Agent", "claude-usage-exporter/0.1")
+	req.Header.Set("User-Agent", userAgent)
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := httpClient.Do(req)
@@ -38,7 +41,7 @@ func fetchUsage(acc Account) (*usageResponse, error) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+		return nil, httpStatusError(resp.StatusCode)
 	}
 
 	var usage usageResponse

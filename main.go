@@ -79,6 +79,20 @@ func setupOTel(ctx context.Context) (*metric.MeterProvider, error) {
 }
 
 func main() {
+	args := os.Args[1:]
+	switch {
+	case len(args) == 0:
+		runExporter()
+	case args[0] == codexSignInCommand:
+		if err := runCodexSignIn(context.Background(), os.Stdout, codexIssuer, args[1:]); err != nil {
+			log.Fatalf("Codex sign-in: %v", err)
+		}
+	default:
+		log.Fatalf("unknown command %q", args[0])
+	}
+}
+
+func runExporter() {
 	configPath := os.Getenv("ACCOUNTS_FILE")
 	if configPath == "" {
 		configPath = "accounts.yaml"
@@ -88,7 +102,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("load config: %v", err)
 	}
-	if len(cfg.Accounts) == 0 {
+	codex, err := loadCodexConfig()
+	if err != nil {
+		log.Fatalf("load Codex config: %v", err)
+	}
+	if len(cfg.Accounts) == 0 && len(codex.Accounts) == 0 {
 		log.Fatal("no accounts configured")
 	}
 
@@ -115,6 +133,7 @@ func main() {
 		}
 		go p.run()
 	}
+	codex.logSignInState()
 
 	listenAddr := cfg.ListenAddr
 	if v := os.Getenv("LISTEN_ADDR"); v != "" {
@@ -126,6 +145,7 @@ func main() {
 		w.WriteHeader(http.StatusOK)
 	})
 
-	log.Printf("listening on %s with %d account(s)", listenAddr, len(cfg.Accounts))
+	log.Printf("listening on %s with %d Claude account(s) and %d Codex account(s)",
+		listenAddr, len(cfg.Accounts), len(codex.Accounts))
 	log.Fatal(http.ListenAndServe(listenAddr, nil))
 }

@@ -29,13 +29,14 @@
           dockerImage = pkgs.dockerTools.buildLayeredImage {
             name = "claude-usage-exporter";
             tag = "latest";
-            # cacert is required for HTTPS calls to claude.ai
+            # cacert is required for HTTPS calls to claude.ai and auth.openai.com
             contents = [ claude-usage-exporter pkgs.cacert ];
             config = {
               Entrypoint = [ (pkgs.lib.getExe claude-usage-exporter) ];
               ExposedPorts."9091/tcp" = {};
               Env = [
                 "ACCOUNTS_FILE=/config/accounts.yaml"
+                "CODEX_LOGIN_DIR=/var/lib/claude-usage-exporter/codex"
                 "LISTEN_ADDR=:9091"
               ];
             };
