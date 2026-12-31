@@ -244,8 +244,8 @@ The fastest way to get a working stack with Prometheus and Grafana:
    docker compose up -d
    ```
 
-3. Open Grafana at [http://localhost:3000](http://localhost:3000) — the Claude
-   Usage dashboard is pre-provisioned with no login required.
+3. Open Grafana at [http://localhost:3000](http://localhost:3000) — the
+   dashboard is pre-provisioned with no login required.
 
    Prometheus is available at [http://localhost:9090](http://localhost:9090) and
    the exporter metrics at [http://localhost:9091/metrics](http://localhost:9091/metrics).
@@ -319,11 +319,20 @@ docker run -d \
 
 ## Grafana dashboard
 
-A pre-built dashboard is included at `grafana/claude-usage-exporter.json`. Import
-it into Grafana and select your Prometheus data source.
+The bundled dashboard is `grafana/dashboards/claude-usage.json`, titled "Claude
+and Codex Usage". The [Docker Compose quickstart](#quickstart-docker-compose)
+loads it for you. To use it in your own Grafana, import that file. Its panels
+use the default data source, so make your Prometheus the default.
 
-The dashboard includes:
-
-- Session and weekly utilization time series
-- Poll errors and adaptive interval panels
-- Bar gauges keyed by `org_id` for at-a-glance quota status
+- **Accounts — Last Read** shows how long ago each account was last read, and
+  which Codex accounts need signing in. A reading turns yellow after 10 minutes
+  and red after 15. An account that has never been read shows "Never".
+- **Cumulative Usage — All Claude Accounts** and **Claude Priority Ranking**
+  compare and total your Claude accounts.
+- **Each Claude account** has a row, closed at first, with **Utilization Over
+  Time**, **Session** and **Weekly** panels and the time to each reset.
+- **Each Codex account** has a row with **Utilization Over Time** and a
+  **Limits** table: every limit the account reports, the percentage used and the
+  time to reset.
+- **Diagnostics**, also closed at first, has **Poll Errors (5m)** and **Poll
+  Interval**.
