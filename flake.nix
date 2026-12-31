@@ -15,8 +15,7 @@
           pname = "claude-usage-exporter";
           version = "0.3.0";
           src = ./.;
-          # Run `nix build` once to get the correct hash from the error message.
-          vendorHash = "sha256-uizqCZGsRgVJx6a+0m6YlXyhEx7VMt7N4WBXLZo6658=";
+          vendorHash = "sha256-M21kNsEUJCkcwmNrdurK0D8jYrbSBi4vsBYxomrfdUw=";
           env.CGO_ENABLED = "0";
           ldflags = [ "-s" "-w" ];
           meta.mainProgram = "claude-usage-exporter";
