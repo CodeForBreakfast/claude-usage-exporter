@@ -123,8 +123,7 @@ accounts:
     sessionKey: "sk-ant-sid..."
 ```
 
-If you only have Codex accounts, the file is still required. Put `accounts: []`
-in it.
+If you only have Codex accounts, you need no accounts file.
 
 ### Environment variables
 
@@ -154,7 +153,7 @@ already have an older image, run `docker compose pull` or `docker pull` first.
   on it keep using it, and recommends moving to Sign in with ChatGPT.
 - **OpenAI's guide for CI/CD runners supports a different way to refresh a
   login.** The
-  [guide](https://learn.chatgpt.com/codex/auth/ci-cd-auth) has you run Codex
+  [guide](https://learn.chatgpt.com/docs/auth/ci-cd-auth) has you run Codex
   and keep the login it refreshes, not call the refresh service yourself. The
   exporter calls it itself.
 - **We found nothing from OpenAI that settles whether a private tool may do
@@ -168,7 +167,8 @@ already have an older image, run `docker compose pull` or `docker pull` first.
 ### Sign in with Docker Compose
 
 1. Do step 1 of the [quickstart](#quickstart-docker-compose) to create
-   `accounts.yaml`.
+   `accounts.yaml`. If you only have Codex accounts, run `touch accounts.yaml`
+   instead, because the Compose file mounts it.
 
 2. Name your accounts in a `.env` file beside `docker-compose.yaml`:
 
@@ -188,7 +188,9 @@ but `docker compose down -v` deletes it.
 
 ### Sign in with Docker
 
-1. Create `accounts.yaml` as described in [Configuration](#configuration).
+1. Create `accounts.yaml` as described in [Configuration](#configuration). If
+   you only have Codex accounts, skip this and leave out the first `-v` line
+   below.
 
 2. Start the exporter with a volume for the login:
 

@@ -2,6 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -33,12 +37,6 @@ type Config struct {
 }
 
 func loadConfig(path string) (*Config, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-
 	cfg := &Config{
 		ActiveInterval:   30 * time.Second,
 		IdleInterval:     5 * time.Minute,
@@ -46,7 +44,39 @@ func loadConfig(path string) (*Config, error) {
 		ResetBurstWindow: 2 * time.Minute,
 		ListenAddr:       ":9091",
 	}
-	return cfg, yaml.NewDecoder(f).Decode(cfg)
+
+	f, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		log.Printf("no accounts file at %s", path)
+		return cfg, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	// The decoder returns EOF for a file that is empty or only comments.
+	if err := yaml.NewDecoder(f).Decode(cfg); err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+// loadAccounts reads the accounts of both kinds, of which there must be at
+// least one.
+func loadAccounts(path string) (*Config, codexConfig, error) {
+	cfg, err := loadConfig(path)
+	if err != nil {
+		return nil, codexConfig{}, fmt.Errorf("load config: %w", err)
+	}
+	codex, err := loadCodexConfig()
+	if err != nil {
+		return nil, codexConfig{}, fmt.Errorf("load Codex config: %w", err)
+	}
+	if len(cfg.Accounts) == 0 && len(codex.Accounts) == 0 {
+		return nil, codexConfig{}, errors.New("no accounts configured")
+	}
+	return cfg, codex, nil
 }
 
 func setupOTel(ctx context.Context) (*metric.MeterProvider, error) {
@@ -98,16 +128,9 @@ func runExporter() {
 		configPath = "accounts.yaml"
 	}
 
-	cfg, err := loadConfig(configPath)
+	cfg, codex, err := loadAccounts(configPath)
 	if err != nil {
-		log.Fatalf("load config: %v", err)
-	}
-	codex, err := loadCodexConfig()
-	if err != nil {
-		log.Fatalf("load Codex config: %v", err)
-	}
-	if len(cfg.Accounts) == 0 && len(codex.Accounts) == 0 {
-		log.Fatal("no accounts configured")
+		log.Fatal(err)
 	}
 
 	ctx := context.Background()
