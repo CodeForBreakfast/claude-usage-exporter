@@ -76,7 +76,7 @@ func (r codexUsageResponse) readings() []codexReading {
 			readings = append(readings, reading)
 		}
 	}
-	add(codexMainLimit, "", r.RateLimit)
+	add(codexMainLimit, codexMainLimit, r.RateLimit)
 	for _, limit := range r.AdditionalLimits {
 		add(limit.MeteredFeature, limit.Name, limit.RateLimit)
 	}

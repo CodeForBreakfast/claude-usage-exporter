@@ -20,6 +20,42 @@ type pollerConfig struct {
 	ResetBurstWindow time.Duration
 }
 
+// pollPace backs off while an account is idle, and snaps back when it is used
+// or one of its windows is about to reset.
+type pollPace struct {
+	cfg            pollerConfig
+	interval       time.Duration
+	unchangedCount int
+}
+
+func newPollPace(cfg pollerConfig) pollPace {
+	return pollPace{cfg: cfg, interval: cfg.ActiveInterval}
+}
+
+func (p *pollPace) resetIsNear(resetsAt, now time.Time) bool {
+	d := resetsAt.Sub(now)
+	return d > 0 && d < p.cfg.ResetBurstWindow
+}
+
+func (p *pollPace) update(active bool) {
+	if active {
+		p.unchangedCount = 0
+		p.interval = p.cfg.ActiveInterval
+		return
+	}
+	p.unchangedCount++
+	if p.unchangedCount >= p.cfg.IdleThreshold {
+		p.interval = min(p.interval*2, p.cfg.IdleInterval)
+	}
+}
+
+func pollForever(poll func(), interval func() time.Duration) {
+	for {
+		poll()
+		time.Sleep(interval())
+	}
+}
+
 // windowReading is one usage window as the last successful poll reported it.
 // resetsAt is zero when the reply gave no readable reset time.
 type windowReading struct {
@@ -39,15 +75,13 @@ func readWindow(w *usageWindow) *windowReading {
 }
 
 type accountPoller struct {
-	acc            Account
-	cfg            pollerConfig
-	prevSession    float64
-	prevWeekly     float64
-	unchangedCount int
-	interval       time.Duration
-	mu             sync.Mutex
-	session        *windowReading
-	weekly         *windowReading
+	acc         Account
+	pace        pollPace
+	prevSession float64
+	prevWeekly  float64
+	mu          sync.Mutex
+	session     *windowReading
+	weekly      *windowReading
 
 	recentErrors int // rolling error count for health penalty
 
@@ -119,8 +153,7 @@ func newAccountPoller(acc Account, cfg pollerConfig, meter metric.Meter) (*accou
 
 	p := &accountPoller{
 		acc:            acc,
-		cfg:            cfg,
-		interval:       cfg.ActiveInterval,
+		pace:           newPollPace(cfg),
 		sessionUtil:    sessionUtil,
 		weeklyUtil:     weeklyUtil,
 		sessionReset:   sessionReset,
@@ -165,14 +198,11 @@ func (p *accountPoller) observeWindows(_ context.Context, o metric.Observer) err
 }
 
 func (p *accountPoller) run() {
-	p.doPoll()
-	for {
+	pollForever(p.doPoll, func() time.Duration {
 		p.mu.Lock()
-		interval := p.interval
-		p.mu.Unlock()
-		time.Sleep(interval)
-		p.doPoll()
-	}
+		defer p.mu.Unlock()
+		return p.pace.interval
+	})
 }
 
 func (p *accountPoller) doPoll() {
@@ -202,11 +232,10 @@ func (p *accountPoller) doPoll() {
 		if reading.resetsAt.IsZero() {
 			return 0
 		}
-		d := reading.resetsAt.Sub(now)
-		if d > 0 && d < p.cfg.ResetBurstWindow {
+		if p.pace.resetIsNear(reading.resetsAt, now) {
 			burstNeeded = true
 		}
-		return d
+		return reading.resetsAt.Sub(now)
 	}
 
 	p.session = readWindow(usage.FiveHour)
@@ -223,34 +252,19 @@ func (p *accountPoller) doPoll() {
 
 	p.lastSuccess.Record(ctx, float64(now.Unix()), attrs)
 
-	// Adaptive interval: back off when idle, snap back when active or near reset.
 	changed := sessionU != p.prevSession || weeklyU != p.prevWeekly
 	p.prevSession = sessionU
 	p.prevWeekly = weeklyU
+	p.pace.update(burstNeeded || changed)
 
-	switch {
-	case burstNeeded || changed:
-		p.unchangedCount = 0
-		p.interval = p.cfg.ActiveInterval
-	default:
-		p.unchangedCount++
-		if p.unchangedCount >= p.cfg.IdleThreshold {
-			doubled := p.interval * 2
-			if doubled > p.cfg.IdleInterval {
-				doubled = p.cfg.IdleInterval
-			}
-			p.interval = doubled
-		}
-	}
-
-	p.pollInterval.Record(ctx, p.interval.Seconds(), attrs)
+	p.pollInterval.Record(ctx, p.pace.interval.Seconds(), attrs)
 
 	// Recommendation score computation.
 	score := computeRecommendationScore(sessionU, weeklyU, timeToSessionReset, timeToWeeklyReset, p.recentErrors)
 	p.recommendScore.Record(ctx, score, attrs)
 
 	log.Printf("[%s] session=%.1f%% weekly=%.1f%% score=%.1f next=%s",
-		p.acc.Name, sessionU, weeklyU, score, p.interval)
+		p.acc.Name, sessionU, weeklyU, score, p.pace.interval)
 }
 
 // computeRecommendationScore returns a priority score for an account.

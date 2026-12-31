@@ -134,9 +134,13 @@ func runExporter() {
 		go p.run()
 	}
 	for _, account := range codex.Accounts {
-		go pollCodex(ctx, &codexClient{
+		p, err := newCodexPoller(&codexClient{
 			account: account, logins: codex.Logins, issuer: codexIssuer, backend: codexBackend,
-		}, cfg.IdleInterval)
+		}, pollerCfg, meter)
+		if err != nil {
+			log.Fatalf("create poller for %s: %v", account, err)
+		}
+		go p.run()
 	}
 
 	listenAddr := cfg.ListenAddr

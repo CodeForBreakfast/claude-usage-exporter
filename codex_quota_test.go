@@ -82,15 +82,15 @@ func TestCodexQuotaListsEveryWindowReported(t *testing.T) {
 		want        []codexReading
 	}{
 		{"one window", `{"plan_type":"pro","rate_limit":{"primary_window":` + weeklyAt("12") + `,"secondary_window":null}}`,
-			[]codexReading{weekly("codex", "", 12)}},
+			[]codexReading{weekly("codex", "codex", 12)}},
 		{"two windows", `{"rate_limit":{"primary_window":` + at("3") + `,"secondary_window":` + weeklyAt("40") + `}}`,
-			[]codexReading{reading("codex", "", 3), weekly("codex", "", 40)}},
+			[]codexReading{reading("codex", "codex", 3), weekly("codex", "codex", 40)}},
 		{"only the second window", `{"rate_limit":{"primary_window":null,"secondary_window":` + weeklyAt("40") + `}}`,
-			[]codexReading{weekly("codex", "", 40)}},
+			[]codexReading{weekly("codex", "codex", 40)}},
 		{"a further limit", `{"rate_limit":{"primary_window":` + weeklyAt("12") + `},"additional_rate_limits":[
 			{"limit_name":"Example Model","metered_feature":"example_model","rate_limit":{"primary_window":` + at("7") + `}},
 			{"limit_name":"Unused","metered_feature":"unused","rate_limit":null}]}`,
-			[]codexReading{weekly("codex", "", 12), reading("example_model", "Example Model", 7)}},
+			[]codexReading{weekly("codex", "codex", 12), reading("example_model", "Example Model", 7)}},
 		{"no limits", `{"rate_limit":null,"additional_rate_limits":null}`, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -278,4 +278,26 @@ func TestCodexLoginIsNotRenewedOverAndOverWhenReadsStayRefused(t *testing.T) {
 
 	openAI.refusedPath = ""
 	requireQuotaRead(t, client)
+}
+
+func TestCodexSignInReplacesARenewedLoginThatWasNotStored(t *testing.T) {
+	openAI, client := signedInCodex(t, time.Now())
+	openAI.onRenewal = func() { _ = os.Chmod(client.logins.dir, 0o500) }
+	t.Cleanup(func() { _ = os.Chmod(client.logins.dir, 0o700) })
+	if _, err := client.readQuota(t.Context()); err == nil {
+		t.Fatal("the renewed login was stored")
+	}
+
+	if err := os.Chmod(client.logins.dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	openAI.current.AccessToken = accessTokenExpiring(t, time.Now().Add(time.Hour), "signed in again")
+	openAI.current.RefreshToken = "refresh-9"
+	if err := client.logins.save("alice", openAI.current); err != nil {
+		t.Fatal(err)
+	}
+	requireQuotaRead(t, client)
+	if stored, err := client.logins.load("alice"); err != nil || stored.RefreshToken != "refresh-9" {
+		t.Errorf("the new sign-in was overwritten (load error: %v)", err)
+	}
 }
