@@ -42,6 +42,15 @@
           };
         };
 
+        checks.alert-rules = pkgs.runCommand "alert-rules"
+          { nativeBuildInputs = [ pkgs.prometheus.cli ]; }
+          ''
+            cd ${./alerts}
+            promtool check rules --lint=all --lint-fatal *.yaml
+            promtool test rules tests/*.yaml
+            touch $out
+          '';
+
         devShells.default = pkgs.mkShell {
           buildInputs = with pkgs; [ go gopls gotools jq ];
         };

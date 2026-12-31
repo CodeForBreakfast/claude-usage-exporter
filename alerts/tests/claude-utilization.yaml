@@ -1,0 +1,58 @@
+rule_files:
+  - ../claude-usage.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: Claude windows warn above 80% and go critical above 95%
+    interval: 1m
+    input_series:
+      - series: 'claude_usage_session_utilization_percent{account="example-busy", org_id="org-busy"}'
+        values: '96x10'
+      - series: 'claude_usage_weekly_utilization_percent{account="example-busy", org_id="org-busy"}'
+        values: '81x10'
+      - series: 'claude_usage_session_utilization_percent{account="example-quiet", org_id="org-quiet"}'
+        values: '80x10'
+      - series: 'claude_usage_weekly_utilization_percent{account="example-quiet", org_id="org-quiet"}'
+        values: '80x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ClaudeUsageSessionUtilizationWarning
+        exp_alerts:
+          - exp_labels: {severity: warning, account: example-busy, org_id: org-busy}
+            exp_annotations:
+              summary: Claude session utilization above 80% for example-busy
+              description: Account example-busy session utilization is at 96.0%, approaching the 5-hour window limit.
+      - eval_time: 5m
+        alertname: ClaudeUsageSessionUtilizationCritical
+        exp_alerts:
+          - exp_labels: {severity: critical, account: example-busy, org_id: org-busy}
+            exp_annotations:
+              summary: Claude session utilization above 95% for example-busy
+              description: Account example-busy session utilization is at 96.0%, nearly exhausted for the 5-hour window.
+      - eval_time: 5m
+        alertname: ClaudeUsageWeeklyUtilizationWarning
+        exp_alerts:
+          - exp_labels: {severity: warning, account: example-busy, org_id: org-busy}
+            exp_annotations:
+              summary: Claude weekly utilization above 80% for example-busy
+              description: Account example-busy weekly utilization is at 81.0%, approaching the 7-day limit.
+      - eval_time: 5m
+        alertname: ClaudeUsageWeeklyUtilizationCritical
+        exp_alerts: []
+
+  - name: Claude poll errors that keep coming are critical
+    interval: 1m
+    input_series:
+      - series: 'claude_usage_poll_errors_total{account="example-broken", org_id="org-broken"}'
+        values: '1+1x20'
+      - series: 'claude_usage_poll_errors_total{account="example-blip", org_id="org-blip"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ClaudeUsagePollErrors
+        exp_alerts:
+          - exp_labels: {severity: critical, account: example-broken, org_id: org-broken}
+            exp_annotations:
+              summary: Claude usage poll errors for example-broken
+              description: Account example-broken has been experiencing poll errors for more than 5 minutes. Check credentials and connectivity.

@@ -1,0 +1,125 @@
+rule_files:
+  - ../claude-usage.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: Claude readings are stale only when polls stop succeeding
+    interval: 1m
+    input_series:
+      - series: 'claude_usage_poll_last_success_seconds{account="example-dead", org_id="org-dead"}'
+        values: '0x90'
+      - series: 'claude_usage_poll_interval_seconds{account="example-dead", org_id="org-dead"}'
+        values: '300x90'
+      - series: 'claude_usage_poll_last_success_seconds{account="example-idle", org_id="org-idle"}'
+        values: '0x4 300x4 600x4 900x4 1200x4 1500x4 1800x4 2100x4 2400x4 2700x4 3000x4 3300x4 3600x4 3900x4 4200x4 4500x4 4800x4 5100x4'
+      - series: 'claude_usage_poll_interval_seconds{account="example-idle", org_id="org-idle"}'
+        values: '300x90'
+      - series: 'claude_usage_poll_last_success_seconds{account="example-very-idle", org_id="org-very-idle"}'
+        values: '0x44 2700x44'
+      - series: 'claude_usage_poll_interval_seconds{account="example-very-idle", org_id="org-very-idle"}'
+        values: '2700x90'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ClaudeUsageReadingsStale
+        exp_alerts: []
+      - eval_time: 32m
+        alertname: ClaudeUsageReadingsStale
+        exp_alerts:
+          - exp_labels: {severity: warning, account: example-dead, org_id: org-dead}
+            exp_annotations:
+              summary: Claude usage readings are stale for example-dead
+              description: Account example-dead has had no successful poll for 32m 0s. Its metrics still show the last readings.
+      - eval_time: 89m
+        alertname: ClaudeUsageReadingsStale
+        exp_alerts:
+          - exp_labels: {severity: warning, account: example-dead, org_id: org-dead}
+            exp_annotations:
+              summary: Claude usage readings are stale for example-dead
+              description: Account example-dead has had no successful poll for 1h 29m 0s. Its metrics still show the last readings.
+      - eval_time: 89m
+        alertname: ClaudeUsageNeverRead
+        exp_alerts: []
+
+  - name: Claude account never read since the exporter started
+    interval: 1m
+    input_series:
+      - series: 'claude_usage_poll_errors_total{account="example-never", org_id="org-never"}'
+        values: '1+1x30'
+      - series: 'claude_usage_poll_errors_total{account="example-flaky", org_id="org-flaky"}'
+        values: '1+1x30'
+      - series: 'claude_usage_poll_last_success_seconds{account="example-flaky", org_id="org-flaky"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: ClaudeUsageNeverRead
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: ClaudeUsageNeverRead
+        exp_alerts:
+          - exp_labels: {severity: warning, account: example-never, org_id: org-never}
+            exp_annotations:
+              summary: Claude account example-never has never been read
+              description: Account example-never has had no successful poll since the exporter started. Check its credentials and connectivity.
+
+  - name: Codex readings are stale only when polls stop succeeding
+    interval: 1m
+    input_series:
+      - series: 'codex_usage_poll_last_success_seconds{account="example-dead"}'
+        values: '0x90'
+      - series: 'codex_usage_poll_interval_seconds{account="example-dead"}'
+        values: '300x90'
+      - series: 'codex_usage_poll_last_success_seconds{account="example-idle"}'
+        values: '0x4 300x4 600x4 900x4 1200x4 1500x4 1800x4 2100x4 2400x4 2700x4 3000x4 3300x4 3600x4 3900x4 4200x4 4500x4 4800x4 5100x4'
+      - series: 'codex_usage_poll_interval_seconds{account="example-idle"}'
+        values: '300x90'
+      - series: 'codex_usage_poll_last_success_seconds{account="example-very-idle"}'
+        values: '0x44 2700x44'
+      - series: 'codex_usage_poll_interval_seconds{account="example-very-idle"}'
+        values: '2700x90'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: CodexUsageReadingsStale
+        exp_alerts: []
+      - eval_time: 32m
+        alertname: CodexUsageReadingsStale
+        exp_alerts:
+          - exp_labels: {severity: warning, account: example-dead}
+            exp_annotations:
+              summary: Codex usage readings are stale for example-dead
+              description: Account example-dead has had no successful poll for 32m 0s. Its metrics still show the last readings.
+      - eval_time: 89m
+        alertname: CodexUsageReadingsStale
+        exp_alerts:
+          - exp_labels: {severity: warning, account: example-dead}
+            exp_annotations:
+              summary: Codex usage readings are stale for example-dead
+              description: Account example-dead has had no successful poll for 1h 29m 0s. Its metrics still show the last readings.
+      - eval_time: 89m
+        alertname: CodexUsageNeverRead
+        exp_alerts: []
+
+  - name: Codex account never read since the exporter started
+    interval: 1m
+    input_series:
+      - series: 'codex_usage_poll_interval_seconds{account="example-never"}'
+        values: '30x30'
+      - series: 'codex_usage_poll_interval_seconds{account="example-flaky"}'
+        values: '30x30'
+      - series: 'codex_usage_poll_errors_total{account="example-never"}'
+        values: '1+1x30'
+      - series: 'codex_usage_poll_errors_total{account="example-flaky"}'
+        values: '1+1x30'
+      - series: 'codex_usage_poll_last_success_seconds{account="example-flaky"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: CodexUsageNeverRead
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: CodexUsageNeverRead
+        exp_alerts:
+          - exp_labels: {severity: warning, account: example-never}
+            exp_annotations:
+              summary: Codex account example-never has never been read
+              description: Account example-never has had no successful poll since the exporter started. Check its credentials and connectivity.

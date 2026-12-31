@@ -1,0 +1,54 @@
+rule_files:
+  - ../claude-usage.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: only an account that needs signing in is told to sign in
+    interval: 1m
+    input_series:
+      - series: 'codex_usage_sign_in_needed{account="example-signed-out"}'
+        values: '1x20'
+      - series: 'codex_usage_sign_in_needed{account="example-offline"}'
+        values: '0x20'
+      - series: 'codex_usage_poll_errors_total{account="example-offline"}'
+        values: '1+1x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: CodexUsageSignInNeeded
+        exp_alerts:
+          - exp_labels: {severity: critical, account: example-signed-out}
+            exp_annotations:
+              summary: Codex account example-signed-out needs signing in
+              description: OpenAI accepts no login for Codex account example-signed-out. Run the exporter's codex-sign-in command for it.
+
+  - name: a Codex limit warns above 80% and goes critical above 95%
+    interval: 1m
+    input_series:
+      - series: 'codex_usage_limit_utilization_percent{account="example-work", limit="codex", limit_name="codex", window="5h"}'
+        values: '96x10'
+      - series: 'codex_usage_limit_utilization_percent{account="example-work", limit="codex", limit_name="codex", window="7d"}'
+        values: '80x10'
+      - series: 'codex_usage_limit_utilization_percent{account="example-work", limit="codex_extra", limit_name="Example Extra", window="7d"}'
+        values: '81x10'
+      - series: 'codex_usage_limit_utilization_percent{account="example-gone", limit="codex_extra", limit_name="Example Extra", window="7d"}'
+        values: '99x4 stale'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: CodexUsageLimitUtilizationWarning
+        exp_alerts:
+          - exp_labels: {severity: warning, account: example-work, limit: codex, limit_name: codex, window: 5h}
+            exp_annotations:
+              summary: Codex limit codex above 80% for example-work
+              description: Account example-work has used 96.0% of the 5h window of its codex limit.
+          - exp_labels: {severity: warning, account: example-work, limit: codex_extra, limit_name: Example Extra, window: 7d}
+            exp_annotations:
+              summary: Codex limit Example Extra above 80% for example-work
+              description: Account example-work has used 81.0% of the 7d window of its Example Extra limit.
+      - eval_time: 8m
+        alertname: CodexUsageLimitUtilizationCritical
+        exp_alerts:
+          - exp_labels: {severity: critical, account: example-work, limit: codex, limit_name: codex, window: 5h}
+            exp_annotations:
+              summary: Codex limit codex above 95% for example-work
+              description: Account example-work has used 96.0% of the 5h window of its codex limit.

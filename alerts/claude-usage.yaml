@@ -45,3 +45,78 @@ groups:
         annotations:
           summary: "Claude usage poll errors for {{ $labels.account }}"
           description: "Account {{ $labels.account }} has been experiencing poll errors for more than 5 minutes. Check credentials and connectivity."
+
+      - alert: ClaudeUsageReadingsStale
+        expr: |
+          time() - max by (account, org_id) (claude_usage_poll_last_success_seconds)
+            > 900 + 3 * max by (account, org_id) (claude_usage_poll_interval_seconds)
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Claude usage readings are stale for {{ $labels.account }}"
+          description: "Account {{ $labels.account }} has had no successful poll for {{ $value | humanizeDuration }}. Its metrics still show the last readings."
+
+      # Until a poll succeeds, a Claude account exports only its error count.
+      - alert: ClaudeUsageNeverRead
+        expr: |
+          max by (account, org_id) (claude_usage_poll_errors_total)
+            unless max by (account, org_id) (claude_usage_poll_last_success_seconds)
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Claude account {{ $labels.account }} has never been read"
+          description: "Account {{ $labels.account }} has had no successful poll since the exporter started. Check its credentials and connectivity."
+
+  - name: codex-usage
+    rules:
+      - alert: CodexUsageSignInNeeded
+        expr: max by (account) (codex_usage_sign_in_needed) == 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Codex account {{ $labels.account }} needs signing in"
+          description: "OpenAI accepts no login for Codex account {{ $labels.account }}. Run the exporter's codex-sign-in command for it."
+
+      - alert: CodexUsageLimitUtilizationWarning
+        expr: max by (account, limit, limit_name, window) (codex_usage_limit_utilization_percent) > 80
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Codex limit {{ $labels.limit_name }} above 80% for {{ $labels.account }}"
+          description: "Account {{ $labels.account }} has used {{ $value | printf \"%.1f\" }}% of the {{ $labels.window }} window of its {{ $labels.limit_name }} limit."
+
+      - alert: CodexUsageLimitUtilizationCritical
+        expr: max by (account, limit, limit_name, window) (codex_usage_limit_utilization_percent) > 95
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Codex limit {{ $labels.limit_name }} above 95% for {{ $labels.account }}"
+          description: "Account {{ $labels.account }} has used {{ $value | printf \"%.1f\" }}% of the {{ $labels.window }} window of its {{ $labels.limit_name }} limit."
+
+      - alert: CodexUsageReadingsStale
+        expr: |
+          time() - max by (account) (codex_usage_poll_last_success_seconds)
+            > 900 + 3 * max by (account) (codex_usage_poll_interval_seconds)
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Codex usage readings are stale for {{ $labels.account }}"
+          description: "Account {{ $labels.account }} has had no successful poll for {{ $value | humanizeDuration }}. Its metrics still show the last readings."
+
+      # A Codex account exports its poll interval from startup.
+      - alert: CodexUsageNeverRead
+        expr: |
+          max by (account) (codex_usage_poll_interval_seconds)
+            unless max by (account) (codex_usage_poll_last_success_seconds)
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Codex account {{ $labels.account }} has never been read"
+          description: "Account {{ $labels.account }} has had no successful poll since the exporter started. Check its credentials and connectivity."
