@@ -8,6 +8,184 @@
   "links": [],
   "panels": [
     {
+      "title": "Accounts \u2014 Last Read",
+      "type": "table",
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "\u2013",
+          "custom": {
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Since last read"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dtdurations"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "green",
+                      "value": 0
+                    },
+                    {
+                      "color": "yellow",
+                      "value": 600
+                    },
+                    {
+                      "color": "red",
+                      "value": 900
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "-1": {
+                        "text": "Never",
+                        "color": "red"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Codex login"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "Signed in",
+                        "color": "green"
+                      },
+                      "1": {
+                        "text": "Sign in needed",
+                        "color": "red"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "transparent"
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "sortBy": [
+          {
+            "displayName": "Provider",
+            "desc": false
+          },
+          {
+            "displayName": "Account",
+            "desc": false
+          }
+        ],
+        "footer": {
+          "enablePagination": false
+        }
+      },
+      "targets": [
+        {
+          "expr": "label_replace(time() - max by (account) (last_over_time(claude_usage_poll_last_success_seconds[1d])) or -1 * group by (account) (last_over_time(claude_usage_poll_errors_total[1d])), \"provider\", \"Claude\", \"\", \"\") or label_replace(time() - max by (account) (last_over_time(codex_usage_poll_last_success_seconds[1d])) or -1 * group by (account) (last_over_time(codex_usage_poll_interval_seconds[1d])), \"provider\", \"Codex\", \"\", \"\")",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "expr": "label_replace(max by (account) (codex_usage_sign_in_needed), \"provider\", \"Codex\", \"\", \"\")",
+          "legendFormat": "",
+          "refId": "B",
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "provider": "Provider",
+              "account": "Account",
+              "Value #A": "Since last read",
+              "Value #B": "Codex login"
+            },
+            "indexByName": {
+              "provider": 0,
+              "account": 1,
+              "Value #A": 2,
+              "Value #B": 3
+            }
+          }
+        }
+      ]
+    },
+    {
       "type": "row",
       "title": "Cumulative",
       "collapsed": false,
@@ -15,17 +193,17 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 0
+        "y": 9
       }
     },
     {
-      "title": "Cumulative Usage \u2014 All Accounts",
+      "title": "Cumulative Usage \u2014 All Claude Accounts",
       "type": "timeseries",
       "gridPos": {
         "h": 8,
         "w": 19,
         "x": 0,
-        "y": 1
+        "y": 10
       },
       "fieldConfig": {
         "defaults": {
@@ -220,13 +398,13 @@
       ]
     },
     {
-      "title": "Account Priority Ranking",
+      "title": "Claude Priority Ranking",
       "type": "table",
       "gridPos": {
         "h": 8,
         "w": 5,
         "x": 19,
-        "y": 1
+        "y": 10
       },
       "fieldConfig": {
         "defaults": {
@@ -326,14 +504,14 @@
     },
     {
       "type": "row",
-      "title": "$account",
+      "title": "Claude \u2014 $account",
       "repeat": "account",
       "collapsed": true,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 9
+        "y": 18
       },
       "panels": [
         {
@@ -343,7 +521,7 @@
             "h": 8,
             "w": 14,
             "x": 0,
-            "y": 10
+            "y": 19
           },
           "fieldConfig": {
             "defaults": {
@@ -562,7 +740,7 @@
             "h": 5,
             "w": 5,
             "x": 14,
-            "y": 10
+            "y": 19
           },
           "fieldConfig": {
             "defaults": {
@@ -628,7 +806,7 @@
             "h": 3,
             "w": 5,
             "x": 14,
-            "y": 15
+            "y": 24
           },
           "fieldConfig": {
             "defaults": {
@@ -693,7 +871,7 @@
             "h": 5,
             "w": 5,
             "x": 19,
-            "y": 10
+            "y": 19
           },
           "fieldConfig": {
             "defaults": {
@@ -759,7 +937,7 @@
             "h": 3,
             "w": 5,
             "x": 19,
-            "y": 15
+            "y": 24
           },
           "fieldConfig": {
             "defaults": {
@@ -821,13 +999,225 @@
     },
     {
       "type": "row",
+      "title": "Codex \u2014 $codex_account",
+      "repeat": "codex_account",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 19
+      }
+    },
+    {
+      "title": "Utilization Over Time",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 14,
+        "x": 0,
+        "y": 20
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "Not reported"
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "expr": "max by (limit, limit_name, window) (codex_usage_limit_utilization_percent{account=~\"$codex_account\"})",
+          "legendFormat": "{{limit_name}} {{window}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "title": "Limits",
+      "type": "table",
+      "gridPos": {
+        "h": 8,
+        "w": 10,
+        "x": 14,
+        "y": 20
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Not reported",
+          "custom": {
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Used"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 100
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "yellow",
+                      "value": 60
+                    },
+                    {
+                      "color": "red",
+                      "value": 80
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Resets in"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dtdurations"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Window"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "sortBy": [
+          {
+            "displayName": "Limit",
+            "desc": false
+          }
+        ],
+        "footer": {
+          "enablePagination": false
+        }
+      },
+      "targets": [
+        {
+          "expr": "max by (limit, limit_name, window) (codex_usage_limit_utilization_percent{account=~\"$codex_account\"})",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "expr": "max by (limit, limit_name, window) (codex_usage_limit_reset_seconds{account=~\"$codex_account\"}) - time()",
+          "legendFormat": "",
+          "refId": "B",
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "limit": true
+            },
+            "renameByName": {
+              "limit_name": "Limit",
+              "window": "Window",
+              "Value #A": "Used",
+              "Value #B": "Resets in"
+            },
+            "indexByName": {
+              "limit_name": 0,
+              "window": 1,
+              "Value #A": 2,
+              "Value #B": 3
+            }
+          }
+        }
+      ]
+    },
+    {
+      "type": "row",
       "title": "Diagnostics",
       "collapsed": true,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 18
+        "y": 28
       },
       "panels": [
         {
@@ -837,7 +1227,7 @@
             "h": 6,
             "w": 12,
             "x": 0,
-            "y": 19
+            "y": 29
           },
           "fieldConfig": {
             "defaults": {
@@ -862,6 +1252,11 @@
               "expr": "sum by (account, org_id) (increase(claude_usage_poll_errors_total[5m]))",
               "legendFormat": "{{account}}",
               "refId": "A"
+            },
+            {
+              "expr": "sum by (account) (increase(codex_usage_poll_errors_total[5m]))",
+              "legendFormat": "{{account}} (Codex)",
+              "refId": "B"
             }
           ]
         },
@@ -872,7 +1267,7 @@
             "h": 6,
             "w": 12,
             "x": 12,
-            "y": 19
+            "y": 29
           },
           "fieldConfig": {
             "defaults": {
@@ -897,6 +1292,11 @@
               "expr": "max by (account, org_id) (claude_usage_poll_interval_seconds)",
               "legendFormat": "{{account}}",
               "refId": "A"
+            },
+            {
+              "expr": "max by (account) (codex_usage_poll_interval_seconds)",
+              "legendFormat": "{{account}} (Codex)",
+              "refId": "B"
             }
           ]
         }
@@ -906,6 +1306,7 @@
   "schemaVersion": 39,
   "tags": [
     "claude",
+    "codex",
     "otel"
   ],
   "templating": {
@@ -931,6 +1332,28 @@
         },
         "refresh": 2,
         "sort": 1
+      },
+      {
+        "name": "codex_account",
+        "type": "query",
+        "datasource": null,
+        "definition": "label_values(codex_usage_poll_interval_seconds, account)",
+        "query": {
+          "qryType": 1,
+          "query": "label_values(codex_usage_poll_interval_seconds, account)"
+        },
+        "options": [],
+        "hide": 2,
+        "skipUrlSync": true,
+        "includeAll": true,
+        "multi": true,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "refresh": 2,
+        "sort": 1
       }
     ]
   },
@@ -939,6 +1362,6 @@
     "from": "now-1h",
     "to": "now"
   },
-  "title": "Claude Usage",
+  "title": "Claude and Codex Usage",
   "uid": "claude-usage"
 }
