@@ -1,8 +1,8 @@
 # claude-usage-exporter
 
 Prometheus and OpenTelemetry exporter for Claude.ai session and weekly usage
-metrics. Polls the Claude.ai usage API for each configured account and exposes
-utilization percentages and reset timestamps as metrics.
+metrics, and for Codex quota. Polls the usage API for each configured account and
+exposes utilization percentages and reset timestamps as metrics.
 
 <img width="1944" height="1128" alt="image" src="https://github.com/user-attachments/assets/82e79332-9c52-4509-b7f1-336e501be3b1" />
 
@@ -10,8 +10,9 @@ Inspired by [claude-multi-account-usage](https://github.com/erkantaylan/claude-m
 
 ## How it works
 
-The exporter reads account credentials from `accounts.yaml`, then polls the
-Claude.ai usage API for each account on independent goroutines. Results are
+The exporter reads Claude account credentials from `accounts.yaml` and Codex
+account names from `CODEX_ACCOUNTS` (see [Codex accounts](#codex-accounts)). It
+polls each account on its own goroutine. Results are
 exposed as OpenTelemetry metrics via a Prometheus `/metrics` endpoint (and
 optionally pushed over OTLP).
 
@@ -25,16 +26,19 @@ Poll frequency adjusts automatically based on activity:
 | **Idle back-off** | After `idleThreshold` (default 3) consecutive unchanged polls, the interval doubles on each poll up to `idleInterval` (default 5 m) |
 | **Reset burst** | When a usage window reset is less than `resetBurstWindow` (default 2 m) away, the interval snaps back to `activeInterval` regardless of idle state |
 
-Any change in the session or weekly utilization value immediately resets the
+Any change in a utilization value immediately resets the
 interval to `activeInterval`.
 
 ## Metrics
 
-All metrics carry an `account` label (the account name from your config) and an
-`org_id` label (the organization ID). The `org_id` is the join key between these
-metrics and Claude Code OTEL metrics, which emit `organization.id` as a resource
-attribute — enabling correlation of which CC host is consuming which account's
-quota.
+Every metric carries an `account` label, the name you gave the account.
+
+### Claude
+
+Claude metrics also carry an `org_id` label (the organization ID). It is the join
+key between these metrics and Claude Code OTEL metrics, which emit
+`organization.id` as a resource attribute, so you can see which CC host is
+consuming which account's quota.
 
 | Metric | Type | Unit | Description |
 |--------|------|------|-------------|
@@ -45,6 +49,25 @@ quota.
 | `claude_usage_poll_last_success_seconds` | Gauge | seconds | Unix timestamp of the last successful poll |
 | `claude_usage_poll_interval_seconds` | Gauge | seconds | Current adaptive poll interval |
 | `claude_usage_poll_errors_total` | Counter | | Total number of failed polls |
+
+### Codex
+
+| Metric | Type | Unit | Labels | Description |
+|--------|------|------|--------|-------------|
+| `codex_usage_limit_utilization_percent` | Gauge | % | `account`, `limit`, `limit_name`, `window` | Percentage of the limit used |
+| `codex_usage_limit_reset_seconds` | Gauge | seconds | `account`, `limit`, `limit_name`, `window` | Unix timestamp when the limit's window resets |
+| `codex_usage_poll_last_success_seconds` | Gauge | seconds | `account` | Unix timestamp of the last successful poll |
+| `codex_usage_poll_interval_seconds` | Gauge | seconds | `account` | Current adaptive poll interval |
+| `codex_usage_sign_in_needed` | Gauge | | `account` | 1 when you must sign the account in, otherwise 0 |
+| `codex_usage_poll_errors_total` | Counter | | `account` | Failed polls, not counting those that need a sign-in |
+
+- `limit` is Codex's id for the limit. The main limit is `codex`.
+- `limit_name` is the name to display. It equals `limit` when Codex gives no name.
+- `window` is the length of the limit's window, such as `7d` or `5h`.
+
+A limit that Codex stops reporting leaves the scrape at the next successful poll.
+After a failed poll the last readings stay, so check
+`codex_usage_poll_last_success_seconds` to see how old they are.
 
 ## OTLP support
 
@@ -100,13 +123,95 @@ accounts:
     sessionKey: "sk-ant-sid..."
 ```
 
+If you only have Codex accounts, the file is still required. Put `accounts: []`
+in it.
+
 ### Environment variables
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `ACCOUNTS_FILE` | `accounts.yaml` | Path to the accounts config file |
 | `LISTEN_ADDR` | `:9091` | Override `listenAddr` from config |
+| `CODEX_ACCOUNTS` | *(unset)* | Codex account names, separated by commas |
+| `CODEX_LOGIN_DIR` | `codex-logins` | Where Codex logins are stored. The image sets `/var/lib/claude-usage-exporter/codex` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | *(unset)* | Enable OTLP push exporter |
+
+## Codex accounts
+
+A Codex account needs a name and its own sign-in. The name is yours to choose and
+becomes the `account` label. Codex support needs version 0.4.0 or later. If you
+already have an older image, run `docker compose pull` or `docker pull` first.
+
+### Before you sign in
+
+- **The exporter signs in as Codex does,** using the Codex app's identity.
+- **OpenAI does not permit this kind of login for commercial or hosted
+  services.**
+- **The quota address is undocumented.** It may change or stop working without
+  notice.
+- **Do not share a login between processes.** Renewing a login can replace its
+  renewal token, and OpenAI rejects a token that has already been used. Sign in
+  separately for each running exporter, and do not copy its stored logins.
+
+### Sign in with Docker Compose
+
+1. Do step 1 of the [quickstart](#quickstart-docker-compose) to create
+   `accounts.yaml`.
+
+2. Name your accounts in a `.env` file beside `docker-compose.yaml`:
+
+   ```bash
+   echo 'CODEX_ACCOUNTS=personal' >> .env
+   ```
+
+3. Start the stack, then sign the account in:
+
+   ```bash
+   docker compose up -d
+   docker compose exec exporter claude-usage-exporter codex-sign-in personal
+   ```
+
+The login is kept in the `codex-logins` volume. It survives `docker compose down`,
+but `docker compose down -v` deletes it.
+
+### Sign in with Docker
+
+1. Create `accounts.yaml` as described in [Configuration](#configuration).
+
+2. Start the exporter with a volume for the login:
+
+   ```bash
+   docker run -d --name claude-usage-exporter \
+     -v /path/to/accounts.yaml:/config/accounts.yaml:ro \
+     -v codex-logins:/var/lib/claude-usage-exporter/codex \
+     -e CODEX_ACCOUNTS=personal \
+     -p 9091:9091 \
+     ghcr.io/codeforbreakfast/claude-usage-exporter:latest
+   ```
+
+3. Sign the account in:
+
+   ```bash
+   docker exec -it claude-usage-exporter claude-usage-exporter codex-sign-in personal
+   ```
+
+The login is kept in the `codex-logins` volume. If
+you run the container as a user other than root, that user must be able to write
+to the volume.
+
+### Enter the code
+
+The sign-in command prints an address and a code. Open the address in a browser
+on any machine and enter the code within 15 minutes. The command says `Signed in`
+when it is done, and the exporter reads the quota at its next poll. No restart is
+needed.
+
+If OpenAI will not accept the code, enable device code login in your ChatGPT
+security settings. In a workspace, an admin enables it in the workspace
+permissions.
+
+Repeat the sign-in for each account in `CODEX_ACCOUNTS`. When
+`codex_usage_sign_in_needed` is 1, sign that account in again.
 
 ## Quickstart (Docker Compose)
 
@@ -131,22 +236,34 @@ The fastest way to get a working stack with Prometheus and Grafana:
    Prometheus is available at [http://localhost:9090](http://localhost:9090) and
    the exporter metrics at [http://localhost:9091/metrics](http://localhost:9091/metrics).
 
-To stop: `docker compose down` (add `-v` to also remove stored data).
+To add a Codex account, see [Codex accounts](#codex-accounts).
+
+To stop: `docker compose down`. Adding `-v` also removes stored data, including
+Codex logins.
 
 ## Usage
 
 ### Nix
 
 ```bash
-# Run directly
-nix run github:GraemeF/claude-usage-exporter
+# Run directly, with accounts.yaml in the current directory
+nix run github:CodeForBreakfast/claude-usage-exporter
 
 # Build
-nix build github:GraemeF/claude-usage-exporter
+nix build github:CodeForBreakfast/claude-usage-exporter
 
 # Dev shell (Go toolchain)
-nix develop github:GraemeF/claude-usage-exporter
+nix develop github:CodeForBreakfast/claude-usage-exporter
 ```
+
+To sign in a Codex account without a container, run this in the directory you
+start the exporter from. The login is stored in `./codex-logins`.
+
+```bash
+CODEX_ACCOUNTS=personal nix run github:CodeForBreakfast/claude-usage-exporter -- codex-sign-in personal
+```
+
+Then start the exporter with `CODEX_ACCOUNTS=personal` set.
 
 ### Docker
 
@@ -156,6 +273,9 @@ Build and load the image with Nix:
 nix build .#dockerImage
 docker load < result
 ```
+
+The loaded image is named `claude-usage-exporter:latest`. Use that name in place
+of the published one to run your own build.
 
 Run:
 

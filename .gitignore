@@ -10,3 +10,4 @@ result-*
 .claude/
 CLAUDE.local.md
 *.gate.lock*
+.env
