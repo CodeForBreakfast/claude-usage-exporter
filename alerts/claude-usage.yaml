@@ -37,8 +37,16 @@ groups:
           summary: "Claude weekly utilization above 95% for {{ $labels.account }}"
           description: "Account {{ $labels.account }} weekly utilization is at {{ $value | printf \"%.1f\" }}%, nearly exhausted for the 7-day window."
 
+      # The exporter waits up to 15 minutes between failed polls, so the range is
+      # longer than that. This does not fire for an account that is refused often
+      # but still read every few minutes. With an idleInterval above 5 minutes, one
+      # failed poll can be enough. An idleInterval or a Retry-After above 20 minutes
+      # can outlast the range, and then the stale or never-read alert is the one to
+      # rely on.
       - alert: ClaudeUsagePollErrors
-        expr: sum by (account, org_id) (increase(claude_usage_poll_errors_total[5m])) > 0
+        expr: |
+          sum by (account, org_id) (increase(claude_usage_poll_errors_total[20m])) > 0
+            unless max by (account, org_id) (claude_usage_poll_last_success_seconds) > time() - 300
         for: 5m
         labels:
           severity: critical
@@ -46,10 +54,12 @@ groups:
           summary: "Claude usage poll errors for {{ $labels.account }}"
           description: "Account {{ $labels.account }} has been experiencing poll errors for more than 5 minutes. Check credentials and connectivity."
 
+      # The limit of 3 hours keeps a long Retry-After from holding this back. An
+      # idleInterval above 3 hours needs a higher one, here and for Codex.
       - alert: ClaudeUsageReadingsStale
         expr: |
           time() - max by (account, org_id) (claude_usage_poll_last_success_seconds)
-            > 900 + 3 * max by (account, org_id) (claude_usage_poll_interval_seconds)
+            > 900 + clamp_max(3 * max by (account, org_id) (claude_usage_poll_interval_seconds), 10800)
         for: 1m
         labels:
           severity: warning
@@ -57,7 +67,7 @@ groups:
           summary: "Claude usage readings are stale for {{ $labels.account }}"
           description: "Account {{ $labels.account }} has had no successful poll for {{ $value | humanizeDuration }}. Its metrics still show the last readings."
 
-      # Until a poll succeeds, a Claude account exports only its error count.
+      # Until a poll succeeds, a Claude account exports no last success.
       - alert: ClaudeUsageNeverRead
         expr: |
           max by (account, org_id) (claude_usage_poll_errors_total)
@@ -101,7 +111,7 @@ groups:
       - alert: CodexUsageReadingsStale
         expr: |
           time() - max by (account) (codex_usage_poll_last_success_seconds)
-            > 900 + 3 * max by (account) (codex_usage_poll_interval_seconds)
+            > 900 + clamp_max(3 * max by (account) (codex_usage_poll_interval_seconds), 10800)
         for: 1m
         labels:
           severity: warning

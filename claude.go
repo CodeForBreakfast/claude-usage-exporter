@@ -41,7 +41,8 @@ func fetchUsage(acc Account) (*usageResponse, error) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, httpStatusError(resp.StatusCode)
+		refusal, _ := readRefusal(resp)
+		return nil, refusal
 	}
 
 	var usage usageResponse

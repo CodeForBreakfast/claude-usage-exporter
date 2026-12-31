@@ -149,21 +149,22 @@ func runExporter() {
 		ResetBurstWindow: cfg.ResetBurstWindow,
 	}
 
-	for _, acc := range cfg.Accounts {
+	accounts := len(cfg.Accounts) + len(codex.Accounts)
+	for i, acc := range cfg.Accounts {
 		p, err := newAccountPoller(acc, pollerCfg, meter)
 		if err != nil {
 			log.Fatalf("create poller for %s: %v", acc.Name, err)
 		}
-		go p.run()
+		go p.run(startDelay(i, accounts))
 	}
-	for _, account := range codex.Accounts {
+	for i, account := range codex.Accounts {
 		p, err := newCodexPoller(&codexClient{
 			account: account, logins: codex.Logins, issuer: codexIssuer, backend: codexBackend,
 		}, pollerCfg, meter)
 		if err != nil {
 			log.Fatalf("create poller for %s: %v", account, err)
 		}
-		go p.run()
+		go p.run(startDelay(len(cfg.Accounts)+i, accounts))
 	}
 
 	listenAddr := cfg.ListenAddr

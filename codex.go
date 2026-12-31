@@ -244,18 +244,14 @@ func exchangeCodexGrant(ctx context.Context, issuer string, grant *codexGrant) (
 	return &login, nil
 }
 
-type httpStatusError int
-
-func (e httpStatusError) Error() string { return fmt.Sprintf("HTTP %d", int(e)) }
-
-// codexRefusal is a refused request. It holds the error code OpenAI gave and
-// nothing else from the reply, which may repeat a token.
+// codexRefusal adds the error code OpenAI gave, and nothing else from the
+// reply's body.
 type codexRefusal struct {
-	httpStatusError
+	httpRefusal
 	code string
 }
 
-func (e codexRefusal) Unwrap() error { return e.httpStatusError }
+func (e codexRefusal) Unwrap() error { return e.httpRefusal }
 
 func (e codexRefusal) Error() string {
 	if e.code == "" {
@@ -267,18 +263,19 @@ func (e codexRefusal) Error() string {
 var codexErrorCode = regexp.MustCompile(`^[a-z_]{1,64}$`)
 
 func readCodexRefusal(resp *http.Response) codexRefusal {
-	refusal := codexRefusal{httpStatusError: httpStatusError(resp.StatusCode)}
-	var body struct {
+	refused, body := readRefusal(resp)
+	refusal := codexRefusal{httpRefusal: refused}
+	var reply struct {
 		Error json.RawMessage `json:"error"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&body); err != nil {
+	if err := json.Unmarshal(body, &reply); err != nil {
 		return refusal
 	}
 	var code string
 	var detail struct {
 		Code string `json:"code"`
 	}
-	if json.Unmarshal(body.Error, &code) != nil && json.Unmarshal(body.Error, &detail) == nil {
+	if json.Unmarshal(reply.Error, &code) != nil && json.Unmarshal(reply.Error, &detail) == nil {
 		code = detail.Code
 	}
 	if codexErrorCode.MatchString(code) {

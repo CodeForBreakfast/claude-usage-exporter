@@ -100,7 +100,7 @@ func (p *codexPoller) observe(_ context.Context, o metric.Observer) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	account := p.attributes()
-	o.ObserveFloat64(p.pollInterval, p.pace.interval.Seconds(), account)
+	o.ObserveFloat64(p.pollInterval, p.pace.wait().Seconds(), account)
 	if !p.lastSuccess.IsZero() {
 		o.ObserveFloat64(p.lastSuccessGauge, float64(p.lastSuccess.Unix()), account)
 	}
@@ -126,11 +126,11 @@ func (p *codexPoller) observe(_ context.Context, o metric.Observer) error {
 	return nil
 }
 
-func (p *codexPoller) run() {
-	pollForever(p.poll, func() time.Duration {
+func (p *codexPoller) run(delay time.Duration) {
+	pollForever(delay, p.poll, func() time.Duration {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		return p.pace.interval
+		return p.pace.wait()
 	})
 }
 
@@ -144,11 +144,15 @@ func (p *codexPoller) poll() {
 	p.needsSignIn = &needsSignIn
 	switch {
 	case needsSignIn:
-		log.Printf("[%s] %v. Run the %s command", p.client.account, err, codexSignInCommand)
+		// Until the operator signs in, a poll only reads the stored login, so
+		// it need not wait longer.
+		p.pace.stopRetryWait()
+		log.Printf("[%s] %s. Run the %s command", p.client.account, describePollFailure(err), codexSignInCommand)
 		return
 	case err != nil:
-		log.Printf("[%s] Codex poll error: %v", p.client.account, err)
 		p.pollErrors.Add(ctx, 1, p.attributes())
+		p.pace.failed(err)
+		log.Printf("[%s] Codex poll error: %s next=%s", p.client.account, describePollFailure(err), p.pace.wait())
 		return
 	}
 
@@ -157,11 +161,11 @@ func (p *codexPoller) poll() {
 	resetIsNear := slices.ContainsFunc(readings, func(r codexReading) bool {
 		return p.pace.resetIsNear(r.resetsAt, now)
 	})
-	p.pace.update(changed || resetIsNear)
+	p.pace.succeeded(changed || resetIsNear)
 	p.readings = readings
 	p.lastSuccess = now
 
-	log.Printf("[%s] Codex quota: %s next=%s", p.client.account, describeCodexReadings(readings), p.pace.interval)
+	log.Printf("[%s] Codex quota: %s next=%s", p.client.account, describeCodexReadings(readings), p.pace.wait())
 }
 
 // sameCodexUse ignores the reset time, because an unused window's reset time

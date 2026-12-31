@@ -12,7 +12,8 @@ import (
 	promclient "github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.opentelemetry.io/otel/exporters/prometheus"
-	"go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/metric"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 )
 
 type redirectTo struct{ target *url.URL }
@@ -29,6 +30,11 @@ func serveClaudeUsage(t *testing.T, reply *string) {
 		_, _ = w.Write([]byte(*reply))
 	}))
 	t.Cleanup(server.Close)
+	sendClaudeRequestsTo(t, server)
+}
+
+func sendClaudeRequestsTo(t *testing.T, server *httptest.Server) {
+	t.Helper()
 	target, err := url.Parse(server.URL)
 	if err != nil {
 		t.Fatal(err)
@@ -38,12 +44,33 @@ func serveClaudeUsage(t *testing.T, reply *string) {
 	t.Cleanup(func() { httpClient.Transport = original })
 }
 
-func windowMetricsScraped(registry *promclient.Registry) []string {
+// startMeter gives a meter and the registry that serves its metrics.
+func startMeter(t *testing.T) (metric.Meter, *promclient.Registry) {
+	t.Helper()
+	registry := promclient.NewRegistry()
+	exporter, err := prometheus.New(prometheus.WithRegisterer(registry))
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(exporter))
+	t.Cleanup(func() {
+		if err := provider.Shutdown(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	return provider.Meter("claude-usage-exporter"), registry
+}
+
+func scrapeMetrics(registry *promclient.Registry) string {
 	response := httptest.NewRecorder()
 	promhttp.HandlerFor(registry, promhttp.HandlerOpts{}).
 		ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	return response.Body.String()
+}
+
+func windowMetricsScraped(registry *promclient.Registry) []string {
 	var names []string
-	for _, line := range strings.Split(response.Body.String(), "\n") {
+	for _, line := range strings.Split(scrapeMetrics(registry), "\n") {
 		name, _, _ := strings.Cut(line, "{")
 		for _, window := range []string{"claude_usage_session_", "claude_usage_weekly_"} {
 			if strings.HasPrefix(name, window) {
@@ -63,22 +90,10 @@ func TestScrapeCarriesOnlyTheWindowsLastReported(t *testing.T) {
 	weeklyMetrics := []string{"claude_usage_weekly_reset_seconds", "claude_usage_weekly_utilization_percent"}
 	bothMetrics := slices.Concat(sessionMetrics, weeklyMetrics)
 
-	registry := promclient.NewRegistry()
-	exporter, err := prometheus.New(prometheus.WithRegisterer(registry))
-	if err != nil {
-		t.Fatal(err)
-	}
-	provider := metric.NewMeterProvider(metric.WithReader(exporter))
-	t.Cleanup(func() {
-		if err := provider.Shutdown(context.Background()); err != nil {
-			t.Error(err)
-		}
-	})
-
+	meter, registry := startMeter(t)
 	var reply string
 	serveClaudeUsage(t, &reply)
-	p, err := newAccountPoller(Account{Name: "example", OrgID: "example-org"}, pollerConfig{},
-		provider.Meter("claude-usage-exporter"))
+	p, err := newAccountPoller(Account{Name: "example", OrgID: "example-org"}, pollerConfig{}, meter)
 	if err != nil {
 		t.Fatal(err)
 	}

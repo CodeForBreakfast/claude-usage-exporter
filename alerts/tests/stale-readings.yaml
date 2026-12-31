@@ -123,3 +123,33 @@ tests:
             exp_annotations:
               summary: Codex account example-never has never been read
               description: Account example-never has had no successful poll since the exporter started. Check its credentials and connectivity.
+
+  - name: A service that asks for a day's wait does not hide stale readings
+    interval: 5m
+    input_series:
+      - series: 'claude_usage_poll_last_success_seconds{account="example-told-to-wait", org_id="org-told-to-wait"}'
+        values: '0x48'
+      - series: 'claude_usage_poll_interval_seconds{account="example-told-to-wait", org_id="org-told-to-wait"}'
+        values: '86400x48'
+      - series: 'codex_usage_poll_last_success_seconds{account="example-told-to-wait"}'
+        values: '0x48'
+      - series: 'codex_usage_poll_interval_seconds{account="example-told-to-wait"}'
+        values: '86400x48'
+    alert_rule_test:
+      - eval_time: 195m
+        alertname: ClaudeUsageReadingsStale
+        exp_alerts: []
+      - eval_time: 200m
+        alertname: ClaudeUsageReadingsStale
+        exp_alerts:
+          - exp_labels: {severity: warning, account: example-told-to-wait, org_id: org-told-to-wait}
+            exp_annotations:
+              summary: Claude usage readings are stale for example-told-to-wait
+              description: Account example-told-to-wait has had no successful poll for 3h 20m 0s. Its metrics still show the last readings.
+      - eval_time: 200m
+        alertname: CodexUsageReadingsStale
+        exp_alerts:
+          - exp_labels: {severity: warning, account: example-told-to-wait}
+            exp_annotations:
+              summary: Codex usage readings are stale for example-told-to-wait
+              description: Account example-told-to-wait has had no successful poll for 3h 20m 0s. Its metrics still show the last readings.

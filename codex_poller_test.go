@@ -1,17 +1,11 @@
 package main
 
 import (
-	"context"
-	"net/http"
-	"net/http/httptest"
+	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
-
-	promclient "github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/promhttp"
-	"go.opentelemetry.io/otel/exporters/prometheus"
-	"go.opentelemetry.io/otel/sdk/metric"
 )
 
 var codexPace = pollerConfig{
@@ -23,29 +17,16 @@ var codexPace = pollerConfig{
 // lists the Codex samples served, without the labels OpenTelemetry adds.
 func startCodexPoller(t *testing.T, client *codexClient) (*codexPoller, func() []string) {
 	t.Helper()
-	registry := promclient.NewRegistry()
-	exporter, err := prometheus.New(prometheus.WithRegisterer(registry))
-	if err != nil {
-		t.Fatal(err)
-	}
-	provider := metric.NewMeterProvider(metric.WithReader(exporter))
-	t.Cleanup(func() {
-		if err := provider.Shutdown(context.Background()); err != nil {
-			t.Error(err)
-		}
-	})
-	p, err := newCodexPoller(client, codexPace, provider.Meter("claude-usage-exporter"))
+	meter, registry := startMeter(t)
+	p, err := newCodexPoller(client, codexPace, meter)
 	if err != nil {
 		t.Fatal(err)
 	}
 	scopeLabels := strings.NewReplacer(
 		`,otel_scope_name="claude-usage-exporter",otel_scope_schema_url="",otel_scope_version=""`, "")
 	return p, func() []string {
-		response := httptest.NewRecorder()
-		promhttp.HandlerFor(registry, promhttp.HandlerOpts{}).
-			ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 		var samples []string
-		for _, line := range strings.Split(response.Body.String(), "\n") {
+		for _, line := range strings.Split(scrapeMetrics(registry), "\n") {
 			if strings.HasPrefix(line, "codex_") {
 				samples = append(samples, scopeLabels.Replace(line))
 			}
@@ -123,8 +104,18 @@ func TestCodexScrapeTellsAMissingSignInFromAFailedPoll(t *testing.T) {
 	}
 	openAI.refusedPath, openAI.refusedStatus = usagePath, 503
 	p.poll()
-	requireSamples(t, "OpenAI unavailable", scrape(), codexOnePollError, codexIntervalActive, codexSignedIn)
+	waiting := fmt.Sprintf(`codex_usage_poll_interval_seconds{account="alice"} %g`, p.pace.wait().Seconds())
+	requireSamples(t, "OpenAI unavailable", scrape(), codexOnePollError, waiting, codexSignedIn)
 
+	if err := os.Remove(client.logins.path("alice")); err != nil {
+		t.Fatal(err)
+	}
+	p.poll()
+	requireSamples(t, "login gone after a failed poll", scrape(), codexOnePollError, codexIntervalActive, codexSignInNeeded)
+
+	if err := client.logins.save("alice", signedIn); err != nil {
+		t.Fatal(err)
+	}
 	openAI.refusedPath = ""
 	p.poll()
 	requireSamples(t, "signed in", scrape(), codexWeeklyReset, codexWeeklyUtil,

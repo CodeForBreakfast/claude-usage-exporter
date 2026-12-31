@@ -29,6 +29,18 @@ Poll frequency adjusts automatically based on activity:
 Any change in a utilization value immediately resets the
 interval to `activeInterval`.
 
+After a failed poll the exporter waits at least 3 minutes before it asks for that
+account again. Further failures lengthen the wait, up to 15 minutes. If the
+service sends a longer `Retry-After`, the exporter waits that long instead, up to
+24 hours. Each of these waits is up to 30 seconds longer than that, so that
+accounts refused together don't all try again together. The first successful poll returns the account to the table above. A
+Codex account that needs a sign-in keeps its normal interval, so a new sign-in is
+soon noticed.
+
+The log line for a refused poll says who refused it. A Cloudflare challenge in
+front of the service may pass by itself. A 401 or 403 from the service itself
+usually means that the account's credentials need replacing.
+
 ## Metrics
 
 Every metric carries an `account` label, the name you gave the account.
@@ -99,7 +111,7 @@ Or: DevTools → Application → Cookies → `claude.ai` → find the `__Host-us
 2. Find the cookie named `sessionKey` — its value starts with `sk-ant-sid`
 3. Copy the full value
 
-> **Note:** Session cookies expire. When the exporter starts returning errors for an account, the `sessionKey` needs refreshing. The `claude_usage_poll_errors_total` metric and the Grafana dashboard will alert you when this happens.
+> **Note:** Session cookies expire. When the log says that Claude itself refused an account's poll with HTTP 401 or 403, its `sessionKey` needs refreshing. The `claude_usage_poll_errors_total` metric and the Grafana dashboard will alert you when this happens.
 
 ## Configuration
 

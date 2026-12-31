@@ -56,3 +56,70 @@ tests:
             exp_annotations:
               summary: Claude usage poll errors for example-broken
               description: Account example-broken has been experiencing poll errors for more than 5 minutes. Check credentials and connectivity.
+
+  # Both accounts were last read at 0m, and fail at 1m, 4m, 10m, 22m, 37m, 52m
+  # and 67m. Only example-recovered is read again, at 10m.
+  - name: Claude poll errors stay critical while the exporter waits between failures
+    interval: 1m
+    input_series:
+      - series: 'claude_usage_poll_errors_total{account="example-refused", org_id="org-refused"}'
+        values: '0 1x2 2x5 3x11 4x14 5x14 6x14 7x10'
+      - series: 'claude_usage_poll_last_success_seconds{account="example-refused", org_id="org-refused"}'
+        values: '0x77'
+      - series: 'claude_usage_poll_interval_seconds{account="example-refused", org_id="org-refused"}'
+        values: '30 180x2 360x5 720x11 900x55'
+      - series: 'claude_usage_poll_errors_total{account="example-recovered", org_id="org-recovered"}'
+        values: '0 1x2 2x73'
+      - series: 'claude_usage_poll_last_success_seconds{account="example-recovered", org_id="org-recovered"}'
+        values: '0x9 600+60x67'
+      - series: 'claude_usage_poll_interval_seconds{account="example-recovered", org_id="org-recovered"}'
+        values: '30 180x2 360x5 30x67'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ClaudeUsagePollErrors
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: ClaudeUsagePollErrors
+        exp_alerts:
+          - exp_labels: {severity: critical, account: example-refused, org_id: org-refused}
+            exp_annotations:
+              summary: Claude usage poll errors for example-refused
+              description: Account example-refused has been experiencing poll errors for more than 5 minutes. Check credentials and connectivity.
+      - eval_time: 21m
+        alertname: ClaudeUsagePollErrors
+        exp_alerts:
+          - exp_labels: {severity: critical, account: example-refused, org_id: org-refused}
+            exp_annotations:
+              summary: Claude usage poll errors for example-refused
+              description: Account example-refused has been experiencing poll errors for more than 5 minutes. Check credentials and connectivity.
+      - eval_time: 36m
+        alertname: ClaudeUsagePollErrors
+        exp_alerts:
+          - exp_labels: {severity: critical, account: example-refused, org_id: org-refused}
+            exp_annotations:
+              summary: Claude usage poll errors for example-refused
+              description: Account example-refused has been experiencing poll errors for more than 5 minutes. Check credentials and connectivity.
+      - eval_time: 51m
+        alertname: ClaudeUsagePollErrors
+        exp_alerts:
+          - exp_labels: {severity: critical, account: example-refused, org_id: org-refused}
+            exp_annotations:
+              summary: Claude usage poll errors for example-refused
+              description: Account example-refused has been experiencing poll errors for more than 5 minutes. Check credentials and connectivity.
+      - eval_time: 66m
+        alertname: ClaudeUsagePollErrors
+        exp_alerts:
+          - exp_labels: {severity: critical, account: example-refused, org_id: org-refused}
+            exp_annotations:
+              summary: Claude usage poll errors for example-refused
+              description: Account example-refused has been experiencing poll errors for more than 5 minutes. Check credentials and connectivity.
+      - eval_time: 60m
+        alertname: ClaudeUsageReadingsStale
+        exp_alerts: []
+      - eval_time: 62m
+        alertname: ClaudeUsageReadingsStale
+        exp_alerts:
+          - exp_labels: {severity: warning, account: example-refused, org_id: org-refused}
+            exp_annotations:
+              summary: Claude usage readings are stale for example-refused
+              description: Account example-refused has had no successful poll for 1h 2m 0s. Its metrics still show the last readings.

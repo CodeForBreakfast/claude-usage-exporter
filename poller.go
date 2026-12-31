@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"math"
+	"math/rand/v2"
 	"sync"
 	"time"
 
@@ -11,7 +12,18 @@ import (
 	"go.opentelemetry.io/otel/metric"
 )
 
-const burnThreshold = 30 * time.Minute
+const (
+	burnThreshold = 30 * time.Minute
+
+	firstRetryWait = 3 * time.Minute
+	// longestRetryWait must stay below the range of the ClaudeUsagePollErrors
+	// alert, or the alert misses an account that keeps failing.
+	longestRetryWait = 15 * time.Minute
+
+	// accountSpread keeps accounts from starting together, or from trying again
+	// together once they have been refused together.
+	accountSpread = 30 * time.Second
+)
 
 type pollerConfig struct {
 	ActiveInterval   time.Duration
@@ -21,11 +33,16 @@ type pollerConfig struct {
 }
 
 // pollPace backs off while an account is idle, and snaps back when it is used
-// or one of its windows is about to reset.
+// or one of its windows is about to reset. While polls fail it waits longer.
 type pollPace struct {
 	cfg            pollerConfig
 	interval       time.Duration
 	unchangedCount int
+
+	// These are zero unless the last poll failed.
+	retryWait     time.Duration
+	requestedWait time.Duration
+	retrySpread   time.Duration
 }
 
 func newPollPace(cfg pollerConfig) pollPace {
@@ -37,7 +54,22 @@ func (p *pollPace) resetIsNear(resetsAt, now time.Time) bool {
 	return d > 0 && d < p.cfg.ResetBurstWindow
 }
 
-func (p *pollPace) update(active bool) {
+func (p *pollPace) wait() time.Duration {
+	return max(p.interval, p.retryWait, p.requestedWait) + p.retrySpread
+}
+
+func (p *pollPace) failed(err error) {
+	p.retryWait = min(max(p.retryWait*2, firstRetryWait), longestRetryWait)
+	p.requestedWait = requestedWait(err)
+	p.retrySpread = rand.N(accountSpread).Truncate(time.Second)
+}
+
+func (p *pollPace) stopRetryWait() {
+	p.retryWait, p.requestedWait, p.retrySpread = 0, 0, 0
+}
+
+func (p *pollPace) succeeded(active bool) {
+	p.stopRetryWait()
 	if active {
 		p.unchangedCount = 0
 		p.interval = p.cfg.ActiveInterval
@@ -49,11 +81,16 @@ func (p *pollPace) update(active bool) {
 	}
 }
 
-func pollForever(poll func(), interval func() time.Duration) {
+func pollForever(delay time.Duration, poll func(), wait func() time.Duration) {
+	time.Sleep(delay)
 	for {
 		poll()
-		time.Sleep(interval())
+		time.Sleep(wait())
 	}
+}
+
+func startDelay(account, accounts int) time.Duration {
+	return accountSpread * time.Duration(account) / time.Duration(accounts)
 }
 
 // windowReading is one usage window as the last successful poll reported it.
@@ -197,11 +234,11 @@ func (p *accountPoller) observeWindows(_ context.Context, o metric.Observer) err
 	return nil
 }
 
-func (p *accountPoller) run() {
-	pollForever(p.doPoll, func() time.Duration {
+func (p *accountPoller) run(delay time.Duration) {
+	pollForever(delay, p.doPoll, func() time.Duration {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		return p.pace.interval
+		return p.pace.wait()
 	})
 }
 
@@ -211,11 +248,13 @@ func (p *accountPoller) doPoll() {
 
 	usage, err := fetchUsage(p.acc)
 	if err != nil {
-		log.Printf("[%s] poll error: %v", p.acc.Name, err)
 		p.pollErrors.Add(ctx, 1, attrs)
 		p.mu.Lock()
+		defer p.mu.Unlock()
 		p.recentErrors++
-		p.mu.Unlock()
+		p.pace.failed(err)
+		p.pollInterval.Record(ctx, p.pace.wait().Seconds(), attrs)
+		log.Printf("[%s] poll error: %s next=%s", p.acc.Name, describePollFailure(err), p.pace.wait())
 		return
 	}
 
@@ -255,16 +294,16 @@ func (p *accountPoller) doPoll() {
 	changed := sessionU != p.prevSession || weeklyU != p.prevWeekly
 	p.prevSession = sessionU
 	p.prevWeekly = weeklyU
-	p.pace.update(burstNeeded || changed)
+	p.pace.succeeded(burstNeeded || changed)
 
-	p.pollInterval.Record(ctx, p.pace.interval.Seconds(), attrs)
+	p.pollInterval.Record(ctx, p.pace.wait().Seconds(), attrs)
 
 	// Recommendation score computation.
 	score := computeRecommendationScore(sessionU, weeklyU, timeToSessionReset, timeToWeeklyReset, p.recentErrors)
 	p.recommendScore.Record(ctx, score, attrs)
 
 	log.Printf("[%s] session=%.1f%% weekly=%.1f%% score=%.1f next=%s",
-		p.acc.Name, sessionU, weeklyU, score, p.pace.interval)
+		p.acc.Name, sessionU, weeklyU, score, p.pace.wait())
 }
 
 // computeRecommendationScore returns a priority score for an account.
