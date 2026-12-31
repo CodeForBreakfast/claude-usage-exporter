@@ -37,16 +37,20 @@ groups:
           summary: "Claude weekly utilization above 95% for {{ $labels.account }}"
           description: "Account {{ $labels.account }} weekly utilization is at {{ $value | printf \"%.1f\" }}%, nearly exhausted for the 7-day window."
 
+      # Fires when an account's polls are failing and none has succeeded for about
+      # 12 and a half minutes. With the default settings an idle account that is
+      # refused once is read again before that. An account that is refused often but
+      # still read every few minutes does not fire it. An account never read since
+      # the exporter started fires 5 minutes after its second failed poll.
+      #
       # The exporter waits up to 15 minutes between failed polls, so the range is
-      # longer than that. This does not fire for an account that is refused often
-      # but still read every few minutes. With an idleInterval above 5 minutes, one
-      # failed poll can be enough. An idleInterval or a Retry-After above 20 minutes
-      # can outlast the range, and then the stale or never-read alert is the one to
-      # rely on.
+      # longer than that. With an idleInterval or a Retry-After above 5 minutes,
+      # one failed poll can be enough. Above 20 minutes, either can outlast the
+      # range, and then the stale or never-read alert is the one to rely on.
       - alert: ClaudeUsagePollErrors
         expr: |
           sum by (account, org_id) (increase(claude_usage_poll_errors_total[20m])) > 0
-            unless max by (account, org_id) (claude_usage_poll_last_success_seconds) > time() - 300
+            unless max by (account, org_id) (claude_usage_poll_last_success_seconds) > time() - 450
         for: 5m
         labels:
           severity: critical

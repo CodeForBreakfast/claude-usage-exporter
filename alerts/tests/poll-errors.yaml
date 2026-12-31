@@ -1,0 +1,70 @@
+rule_files:
+  - ../claude-usage.yaml
+
+evaluation_interval: 15s
+
+# The timings are the slowest the exporter allows with its default settings and
+# no Retry-After: each wait gets its 30 seconds of spread, and each poll runs
+# into the 15 second request timeout.
+tests:
+  # Read at 0s, refused once at 5m15s, and read again at 11m. A 30s scrape can
+  # show that reading as late as 11m30s.
+  - name: one refused poll of an idle account is not an error alert
+    interval: 15s
+    input_series:
+      - series: 'claude_usage_poll_errors_total{account="example-idle", org_id="org-idle"}'
+        values: '1x20 2x30'
+      - series: 'claude_usage_poll_last_success_seconds{account="example-idle", org_id="org-idle"}'
+        values: '0x45 660x5'
+    alert_rule_test:
+      - eval_time: 11m15s
+        alertname: ClaudeUsagePollErrors
+        exp_alerts: []
+
+  # Read at 0s, refused once at 45s, and read again at 4m30s.
+  - name: one refused poll of an active account is not an error alert
+    interval: 15s
+    input_series:
+      - series: 'claude_usage_poll_errors_total{account="example-active", org_id="org-active"}'
+        values: '1x2 2x20'
+      - series: 'claude_usage_poll_last_success_seconds{account="example-active", org_id="org-active"}'
+        values: '0x19 270x4'
+    alert_rule_test:
+      - eval_time: 4m45s
+        alertname: ClaudeUsagePollErrors
+        exp_alerts: []
+
+  # Read at 0s, then refused at 45s, 4m30s, 11m15s, 24m, 39m45s, 55m30s,
+  # 71m15s and 87m. An alert that cleared would need 5m to fire again, so a
+  # check every 5m sees any gap.
+  - name: an account that keeps being refused stays critical at every wait
+    interval: 15s
+    input_series:
+      - series: 'claude_usage_poll_errors_total{account="example-refused", org_id="org-refused"}'
+        values: '_x3 1x14 2x26 3x50 4x62 5x62 6x62 7x62 8x20'
+      - series: 'claude_usage_poll_last_success_seconds{account="example-refused", org_id="org-refused"}'
+        values: '0x368'
+    alert_rule_test:
+      - eval_time: 12m30s
+        alertname: ClaudeUsagePollErrors
+        exp_alerts: &refused
+          - exp_labels: {severity: critical, account: example-refused, org_id: org-refused}
+            exp_annotations:
+              summary: Claude usage poll errors for example-refused
+              description: Account example-refused has been experiencing poll errors for more than 5 minutes. Check credentials and connectivity.
+      - {eval_time: 17m30s, alertname: ClaudeUsagePollErrors, exp_alerts: *refused}
+      - {eval_time: 22m30s, alertname: ClaudeUsagePollErrors, exp_alerts: *refused}
+      - {eval_time: 27m30s, alertname: ClaudeUsagePollErrors, exp_alerts: *refused}
+      - {eval_time: 32m30s, alertname: ClaudeUsagePollErrors, exp_alerts: *refused}
+      - {eval_time: 37m30s, alertname: ClaudeUsagePollErrors, exp_alerts: *refused}
+      - {eval_time: 42m30s, alertname: ClaudeUsagePollErrors, exp_alerts: *refused}
+      - {eval_time: 47m30s, alertname: ClaudeUsagePollErrors, exp_alerts: *refused}
+      - {eval_time: 52m30s, alertname: ClaudeUsagePollErrors, exp_alerts: *refused}
+      - {eval_time: 57m30s, alertname: ClaudeUsagePollErrors, exp_alerts: *refused}
+      - {eval_time: 62m30s, alertname: ClaudeUsagePollErrors, exp_alerts: *refused}
+      - {eval_time: 67m30s, alertname: ClaudeUsagePollErrors, exp_alerts: *refused}
+      - {eval_time: 72m30s, alertname: ClaudeUsagePollErrors, exp_alerts: *refused}
+      - {eval_time: 77m30s, alertname: ClaudeUsagePollErrors, exp_alerts: *refused}
+      - {eval_time: 82m30s, alertname: ClaudeUsagePollErrors, exp_alerts: *refused}
+      - {eval_time: 87m30s, alertname: ClaudeUsagePollErrors, exp_alerts: *refused}
+      - {eval_time: 92m, alertname: ClaudeUsagePollErrors, exp_alerts: *refused}

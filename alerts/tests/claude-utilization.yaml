@@ -78,7 +78,7 @@ tests:
       - eval_time: 9m
         alertname: ClaudeUsagePollErrors
         exp_alerts: []
-      - eval_time: 12m
+      - eval_time: 13m
         alertname: ClaudeUsagePollErrors
         exp_alerts:
           - exp_labels: {severity: critical, account: example-refused, org_id: org-refused}
