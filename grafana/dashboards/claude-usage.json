@@ -585,7 +585,20 @@
                     "value": 80
                   }
                 ]
-              }
+              },
+              "noValue": "Not reported",
+              "mappings": [
+                {
+                  "type": "special",
+                  "options": {
+                    "match": "null+nan",
+                    "result": {
+                      "text": "Not reported",
+                      "color": "text"
+                    }
+                  }
+                }
+              ]
             },
             "overrides": []
           },
@@ -602,7 +615,8 @@
             {
               "expr": "max by (account, org_id) (claude_usage_session_utilization_percent{account=~\"$account\"})",
               "legendFormat": "",
-              "refId": "A"
+              "refId": "A",
+              "instant": true
             }
           ]
         },
@@ -635,7 +649,20 @@
                     "value": 3600
                   }
                 ]
-              }
+              },
+              "noValue": "Not reported",
+              "mappings": [
+                {
+                  "type": "special",
+                  "options": {
+                    "match": "null+nan",
+                    "result": {
+                      "text": "Not reported",
+                      "color": "text"
+                    }
+                  }
+                }
+              ]
             },
             "overrides": []
           },
@@ -654,7 +681,8 @@
             {
               "expr": "min by (account, org_id) (claude_usage_session_reset_seconds{account=~\"$account\"}) - time()",
               "legendFormat": "resets in",
-              "refId": "A"
+              "refId": "A",
+              "instant": true
             }
           ]
         },
@@ -688,7 +716,20 @@
                     "value": 80
                   }
                 ]
-              }
+              },
+              "noValue": "Not reported",
+              "mappings": [
+                {
+                  "type": "special",
+                  "options": {
+                    "match": "null+nan",
+                    "result": {
+                      "text": "Not reported",
+                      "color": "text"
+                    }
+                  }
+                }
+              ]
             },
             "overrides": []
           },
@@ -705,7 +746,8 @@
             {
               "expr": "max by (account, org_id) (claude_usage_weekly_utilization_percent{account=~\"$account\"})",
               "legendFormat": "",
-              "refId": "A"
+              "refId": "A",
+              "instant": true
             }
           ]
         },
@@ -738,7 +780,20 @@
                     "value": 86400
                   }
                 ]
-              }
+              },
+              "noValue": "Not reported",
+              "mappings": [
+                {
+                  "type": "special",
+                  "options": {
+                    "match": "null+nan",
+                    "result": {
+                      "text": "Not reported",
+                      "color": "text"
+                    }
+                  }
+                }
+              ]
             },
             "overrides": []
           },
@@ -757,7 +812,8 @@
             {
               "expr": "min by (account, org_id) (claude_usage_weekly_reset_seconds{account=~\"$account\"}) - time()",
               "legendFormat": "resets in",
-              "refId": "A"
+              "refId": "A",
+              "instant": true
             }
           ]
         }
@@ -858,10 +914,10 @@
         "name": "account",
         "type": "query",
         "datasource": null,
-        "definition": "label_values(claude_usage_session_utilization_percent, account)",
+        "definition": "label_values(claude_usage_poll_last_success_seconds, account)",
         "query": {
           "qryType": 1,
-          "query": "label_values(claude_usage_session_utilization_percent, account)"
+          "query": "label_values(claude_usage_poll_last_success_seconds, account)"
         },
         "options": [],
         "hide": 2,
