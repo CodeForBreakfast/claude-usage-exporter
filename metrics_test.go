@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.opentelemetry.io/otel/attribute"
@@ -24,7 +25,7 @@ func TestPrometheusExposition(t *testing.T) {
 		}
 	})
 
-	p, err := newAccountPoller(Account{}, pollerConfig{}, provider.Meter("claude-usage-exporter"))
+	p, err := newAccountPoller(Account{Name: "example", OrgID: "example-org"}, pollerConfig{}, provider.Meter("claude-usage-exporter"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,10 +33,8 @@ func TestPrometheusExposition(t *testing.T) {
 		attribute.String("account", "example"),
 		attribute.String("org_id", "example-org"),
 	)
-	p.sessionUtil.Record(ctx, 1, attrs)
-	p.weeklyUtil.Record(ctx, 2, attrs)
-	p.sessionReset.Record(ctx, 3, attrs)
-	p.weeklyReset.Record(ctx, 4, attrs)
+	p.session = &windowReading{utilization: 1, resetsAt: time.Unix(3, 0)}
+	p.weekly = &windowReading{utilization: 2, resetsAt: time.Unix(4, 0)}
 	p.lastSuccess.Record(ctx, 5, attrs)
 	p.pollInterval.Record(ctx, 6, attrs)
 	p.pollErrors.Add(ctx, 7, attrs)

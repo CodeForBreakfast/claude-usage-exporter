@@ -20,6 +20,24 @@ type pollerConfig struct {
 	ResetBurstWindow time.Duration
 }
 
+// windowReading is one usage window as the last successful poll reported it.
+// resetsAt is zero when the reply gave no readable reset time.
+type windowReading struct {
+	utilization float64
+	resetsAt    time.Time
+}
+
+func readWindow(w *usageWindow) *windowReading {
+	if w == nil {
+		return nil
+	}
+	reading := &windowReading{utilization: clamp(w.Utilization)}
+	if t, err := time.Parse(time.RFC3339, w.ResetsAt); err == nil {
+		reading.resetsAt = t
+	}
+	return reading
+}
+
 type accountPoller struct {
 	acc            Account
 	cfg            pollerConfig
@@ -28,43 +46,45 @@ type accountPoller struct {
 	unchangedCount int
 	interval       time.Duration
 	mu             sync.Mutex
+	session        *windowReading
+	weekly         *windowReading
 
 	recentErrors int // rolling error count for health penalty
 
 	// instruments
-	sessionUtil      metric.Float64Gauge
-	weeklyUtil       metric.Float64Gauge
-	sessionReset     metric.Float64Gauge
-	weeklyReset      metric.Float64Gauge
-	lastSuccess      metric.Float64Gauge
-	pollInterval     metric.Float64Gauge
-	pollErrors       metric.Int64Counter
-	recommendScore   metric.Float64Gauge
+	sessionUtil    metric.Float64ObservableGauge
+	weeklyUtil     metric.Float64ObservableGauge
+	sessionReset   metric.Float64ObservableGauge
+	weeklyReset    metric.Float64ObservableGauge
+	lastSuccess    metric.Float64Gauge
+	pollInterval   metric.Float64Gauge
+	pollErrors     metric.Int64Counter
+	recommendScore metric.Float64Gauge
 }
 
 func newAccountPoller(acc Account, cfg pollerConfig, meter metric.Meter) (*accountPoller, error) {
-	sessionUtil, err := meter.Float64Gauge("claude.usage.session.utilization",
+	sessionUtil, err := meter.Float64ObservableGauge("claude.usage.session.utilization",
 		metric.WithDescription("Claude.ai 5-hour session window utilization (0–100)"),
 		metric.WithUnit("%"))
 	if err != nil {
 		return nil, err
 	}
 
-	weeklyUtil, err := meter.Float64Gauge("claude.usage.weekly.utilization",
+	weeklyUtil, err := meter.Float64ObservableGauge("claude.usage.weekly.utilization",
 		metric.WithDescription("Claude.ai 7-day weekly utilization (0–100)"),
 		metric.WithUnit("%"))
 	if err != nil {
 		return nil, err
 	}
 
-	sessionReset, err := meter.Float64Gauge("claude.usage.session.reset",
+	sessionReset, err := meter.Float64ObservableGauge("claude.usage.session.reset",
 		metric.WithDescription("Unix timestamp when the 5-hour session window resets"),
 		metric.WithUnit("s"))
 	if err != nil {
 		return nil, err
 	}
 
-	weeklyReset, err := meter.Float64Gauge("claude.usage.weekly.reset",
+	weeklyReset, err := meter.Float64ObservableGauge("claude.usage.weekly.reset",
 		metric.WithDescription("Unix timestamp when the 7-day weekly limit resets"),
 		metric.WithUnit("s"))
 	if err != nil {
@@ -97,19 +117,51 @@ func newAccountPoller(acc Account, cfg pollerConfig, meter metric.Meter) (*accou
 		return nil, err
 	}
 
-	return &accountPoller{
-		acc:          acc,
-		cfg:          cfg,
-		interval:     cfg.ActiveInterval,
-		sessionUtil:  sessionUtil,
-		weeklyUtil:   weeklyUtil,
-		sessionReset: sessionReset,
-		weeklyReset:  weeklyReset,
-		lastSuccess:  lastSuccess,
+	p := &accountPoller{
+		acc:            acc,
+		cfg:            cfg,
+		interval:       cfg.ActiveInterval,
+		sessionUtil:    sessionUtil,
+		weeklyUtil:     weeklyUtil,
+		sessionReset:   sessionReset,
+		weeklyReset:    weeklyReset,
+		lastSuccess:    lastSuccess,
 		pollInterval:   pollInterval,
 		pollErrors:     pollErrors,
 		recommendScore: recommendScore,
-	}, nil
+	}
+	// Observed, because a synchronous gauge goes on exporting a window that
+	// Claude has stopped reporting.
+	if _, err := meter.RegisterCallback(p.observeWindows,
+		sessionUtil, weeklyUtil, sessionReset, weeklyReset); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+func (p *accountPoller) attributes() metric.MeasurementOption {
+	return metric.WithAttributes(
+		attribute.String("account", p.acc.Name),
+		attribute.String("org_id", p.acc.OrgID),
+	)
+}
+
+func (p *accountPoller) observeWindows(_ context.Context, o metric.Observer) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	attrs := p.attributes()
+	observe := func(reading *windowReading, utilization, reset metric.Float64ObservableGauge) {
+		if reading == nil {
+			return
+		}
+		o.ObserveFloat64(utilization, reading.utilization, attrs)
+		if !reading.resetsAt.IsZero() {
+			o.ObserveFloat64(reset, float64(reading.resetsAt.Unix()), attrs)
+		}
+	}
+	observe(p.session, p.sessionUtil, p.sessionReset)
+	observe(p.weekly, p.weeklyUtil, p.weeklyReset)
+	return nil
 }
 
 func (p *accountPoller) run() {
@@ -125,10 +177,7 @@ func (p *accountPoller) run() {
 
 func (p *accountPoller) doPoll() {
 	ctx := context.Background()
-	attrs := metric.WithAttributes(
-		attribute.String("account", p.acc.Name),
-		attribute.String("org_id", p.acc.OrgID),
-	)
+	attrs := p.attributes()
 
 	usage, err := fetchUsage(p.acc)
 	if err != nil {
@@ -149,28 +198,27 @@ func (p *accountPoller) doPoll() {
 	now := time.Now()
 	burstNeeded := false
 
-	if w := usage.FiveHour; w != nil {
-		sessionU = clamp(w.Utilization)
-		p.sessionUtil.Record(ctx, sessionU, attrs)
-		if t, err := time.Parse(time.RFC3339, w.ResetsAt); err == nil {
-			p.sessionReset.Record(ctx, float64(t.Unix()), attrs)
-			timeToSessionReset = t.Sub(now)
-			if d := timeToSessionReset; d > 0 && d < p.cfg.ResetBurstWindow {
-				burstNeeded = true
-			}
+	timeToReset := func(reading *windowReading) time.Duration {
+		if reading.resetsAt.IsZero() {
+			return 0
 		}
+		d := reading.resetsAt.Sub(now)
+		if d > 0 && d < p.cfg.ResetBurstWindow {
+			burstNeeded = true
+		}
+		return d
 	}
 
-	if w := usage.SevenDay; w != nil {
-		weeklyU = clamp(w.Utilization)
-		p.weeklyUtil.Record(ctx, weeklyU, attrs)
-		if t, err := time.Parse(time.RFC3339, w.ResetsAt); err == nil {
-			p.weeklyReset.Record(ctx, float64(t.Unix()), attrs)
-			timeToWeeklyReset = t.Sub(now)
-			if d := timeToWeeklyReset; d > 0 && d < p.cfg.ResetBurstWindow {
-				burstNeeded = true
-			}
-		}
+	p.session = readWindow(usage.FiveHour)
+	if p.session != nil {
+		sessionU = p.session.utilization
+		timeToSessionReset = timeToReset(p.session)
+	}
+
+	p.weekly = readWindow(usage.SevenDay)
+	if p.weekly != nil {
+		weeklyU = p.weekly.utilization
+		timeToWeeklyReset = timeToReset(p.weekly)
 	}
 
 	p.lastSuccess.Record(ctx, float64(now.Unix()), attrs)
