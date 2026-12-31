@@ -7,12 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
-	"log"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -27,6 +26,10 @@ const (
 	codexCodeLifetime     = 15 * time.Minute
 	codexDefaultPollEvery = 5 * time.Second
 )
+
+// codexHTTPClient waits as long as the Codex CLI does for a renewal, because
+// giving up on one can lose the replacement for a spent renewal token.
+var codexHTTPClient = &http.Client{Timeout: 45 * time.Second}
 
 type codexConfig struct {
 	Accounts []string
@@ -49,20 +52,6 @@ func loadCodexConfig() (codexConfig, error) {
 		cfg.Accounts = append(cfg.Accounts, name)
 	}
 	return cfg, nil
-}
-
-func (c codexConfig) logSignInState() {
-	for _, account := range c.Accounts {
-		_, err := c.Logins.load(account)
-		switch {
-		case err == nil:
-			log.Printf("[%s] Codex login found", account)
-		case errors.Is(err, fs.ErrNotExist):
-			log.Printf("[%s] Codex account needs signing in: run the %s command", account, codexSignInCommand)
-		default:
-			log.Printf("[%s] read Codex login: %v", account, err)
-		}
-	}
 }
 
 type codexLogin struct {
@@ -106,7 +95,19 @@ func (s codexLoginStore) save(account string, login codexLogin) error {
 	if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), s.path(account))
+	if err := os.Rename(f.Name(), s.path(account)); err != nil {
+		return err
+	}
+	return s.syncDir()
+}
+
+// syncDir makes a rename last through a power cut.
+func (s codexLoginStore) syncDir() error {
+	dir, err := os.Open(s.dir)
+	if err != nil {
+		return err
+	}
+	return errors.Join(dir.Sync(), dir.Close())
 }
 
 func (s codexLoginStore) checkWritable() error {
@@ -247,6 +248,45 @@ type httpStatusError int
 
 func (e httpStatusError) Error() string { return fmt.Sprintf("HTTP %d", int(e)) }
 
+// codexRefusal is a refused request. It holds the error code OpenAI gave and
+// nothing else from the reply, which may repeat a token.
+type codexRefusal struct {
+	httpStatusError
+	code string
+}
+
+func (e codexRefusal) Unwrap() error { return e.httpStatusError }
+
+func (e codexRefusal) Error() string {
+	if e.code == "" {
+		return e.httpStatusError.Error()
+	}
+	return fmt.Sprintf("%v (%s)", e.httpStatusError, e.code)
+}
+
+var codexErrorCode = regexp.MustCompile(`^[a-z_]{1,64}$`)
+
+func readCodexRefusal(resp *http.Response) codexRefusal {
+	refusal := codexRefusal{httpStatusError: httpStatusError(resp.StatusCode)}
+	var body struct {
+		Error json.RawMessage `json:"error"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&body); err != nil {
+		return refusal
+	}
+	var code string
+	var detail struct {
+		Code string `json:"code"`
+	}
+	if json.Unmarshal(body.Error, &code) != nil && json.Unmarshal(body.Error, &detail) == nil {
+		code = detail.Code
+	}
+	if codexErrorCode.MatchString(code) {
+		refusal.code = code
+	}
+	return refusal
+}
+
 func postCodexJSON(ctx context.Context, url string, body, result any) error {
 	data, err := json.Marshal(body)
 	if err != nil {
@@ -261,17 +301,21 @@ func postCodex(ctx context.Context, url, contentType string, body io.Reader, res
 		return err
 	}
 	req.Header.Set("Content-Type", contentType)
+	return sendCodex(req, result)
+}
+
+func sendCodex(req *http.Request, result any) error {
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", userAgent)
 
-	resp, err := httpClient.Do(req)
+	resp, err := codexHTTPClient.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return httpStatusError(resp.StatusCode)
+		return readCodexRefusal(resp)
 	}
 	if err := json.NewDecoder(resp.Body).Decode(result); err != nil {
 		return fmt.Errorf("decode: %w", err)

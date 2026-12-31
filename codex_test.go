@@ -22,6 +22,68 @@ type openAIStandIn struct {
 	refusedStatus int
 	exchange      url.Values
 	requested     []string
+
+	// current is the login whose tokens the service accepts.
+	current codexLogin
+	// renewed is what a renewal issues. onRenewal runs before it is sent.
+	renewed        map[string]string
+	onRenewal      func()
+	refusedRenewal string
+	quota          string
+	onQuotaRead    func()
+}
+
+func (s *openAIStandIn) count(path string) int {
+	n := 0
+	for _, requested := range s.requested {
+		if requested == path {
+			n++
+		}
+	}
+	return n
+}
+
+func (s *openAIStandIn) renew(w http.ResponseWriter, r *http.Request) {
+	var body map[string]string
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil ||
+		body["client_id"] != codexClientID || body["grant_type"] != "refresh_token" {
+		http.Error(w, "bad renewal", http.StatusBadRequest)
+		return
+	}
+	if s.refusedRenewal != "" {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(s.refusedRenewal))
+		return
+	}
+	if body["refresh_token"] != s.current.RefreshToken {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":{"code":"refresh_token_reused","message":"secret-in-body"}}`))
+		return
+	}
+	if s.onRenewal != nil {
+		s.onRenewal()
+	}
+	s.current.AccessToken = s.renewed["access_token"]
+	if token := s.renewed["refresh_token"]; token != "" {
+		s.current.RefreshToken = token
+	}
+	writeJSON(w, s.renewed)
+}
+
+func (s *openAIStandIn) serveQuota(w http.ResponseWriter, r *http.Request) {
+	if s.onQuotaRead != nil {
+		s.onQuotaRead()
+	}
+	if r.Header.Get("Authorization") != "Bearer "+s.current.AccessToken {
+		http.Error(w, "secret-in-body", http.StatusUnauthorized)
+		return
+	}
+	if r.Header.Get("ChatGPT-Account-ID") != "workspace-1" {
+		http.Error(w, "wrong account", http.StatusForbidden)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write([]byte(s.quota))
 }
 
 func startOpenAIStandIn(t *testing.T) *openAIStandIn {
@@ -52,6 +114,10 @@ func startOpenAIStandIn(t *testing.T) *openAIStandIn {
 			"authorization_code": "auth-code-1", "code_challenge": "challenge-1", "code_verifier": "verifier-1"})
 	})
 	mux.HandleFunc("POST /oauth/token", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Content-Type") == "application/json" {
+			s.renew(w, r)
+			return
+		}
 		if err := r.ParseForm(); err != nil {
 			http.Error(w, "bad form", http.StatusBadRequest)
 			return
@@ -60,6 +126,7 @@ func startOpenAIStandIn(t *testing.T) *openAIStandIn {
 		writeJSON(w, map[string]string{
 			"id_token": "id-token-1", "access_token": "access-token-1", "refresh_token": "refresh-token-1"})
 	})
+	mux.HandleFunc("GET /wham/usage", s.serveQuota)
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.requested = append(s.requested, r.URL.Path)
 		if r.URL.Path == s.refusedPath {

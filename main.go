@@ -133,7 +133,11 @@ func runExporter() {
 		}
 		go p.run()
 	}
-	codex.logSignInState()
+	for _, account := range codex.Accounts {
+		go pollCodex(ctx, &codexClient{
+			account: account, logins: codex.Logins, issuer: codexIssuer, backend: codexBackend,
+		}, cfg.IdleInterval)
+	}
 
 	listenAddr := cfg.ListenAddr
 	if v := os.Getenv("LISTEN_ADDR"); v != "" {
