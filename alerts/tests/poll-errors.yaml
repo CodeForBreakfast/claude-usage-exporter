@@ -4,8 +4,8 @@ rule_files:
 evaluation_interval: 15s
 
 # The timings are the slowest the exporter allows with its default settings and
-# no Retry-After: each wait gets its 30 seconds of spread, and each poll runs
-# into the 15 second request timeout.
+# no Retry-After: each wait gets its 30 seconds of spread, and each Claude poll
+# runs into the 15 second request timeout.
 tests:
   # Read at 0s, refused once at 5m15s, and read again at 11m. A 30s scrape can
   # show that reading as late as 11m30s.
@@ -16,10 +16,16 @@ tests:
         values: '1x20 2x30'
       - series: 'claude_usage_poll_last_success_seconds{account="example-idle", org_id="org-idle"}'
         values: '0x45 660x5'
+      - series: 'claude_usage_poll_interval_seconds{account="example-idle", org_id="org-idle"}'
+        values: '300x20 330x24 300x5'
+      - series: 'codex_usage_poll_last_success_seconds{account="example-idle"}'
+        values: '0x45 660x5'
+      - series: 'codex_usage_poll_interval_seconds{account="example-idle"}'
+        values: '300x20 330x24 300x5'
     alert_rule_test:
-      - eval_time: 11m15s
-        alertname: ClaudeUsagePollErrors
-        exp_alerts: []
+      - {eval_time: 11m15s, alertname: ClaudeUsagePollErrors, exp_alerts: []}
+      - {eval_time: 11m15s, alertname: ClaudeUsageReadingsStale, exp_alerts: []}
+      - {eval_time: 11m15s, alertname: CodexUsageReadingsStale, exp_alerts: []}
 
   # Read at 0s, refused once at 45s, and read again at 4m30s.
   - name: one refused poll of an active account is not an error alert
@@ -29,21 +35,32 @@ tests:
         values: '1x2 2x20'
       - series: 'claude_usage_poll_last_success_seconds{account="example-active", org_id="org-active"}'
         values: '0x19 270x4'
+      - series: 'claude_usage_poll_interval_seconds{account="example-active", org_id="org-active"}'
+        values: '30x2 210x16 30x4'
+      - series: 'codex_usage_poll_last_success_seconds{account="example-active"}'
+        values: '0x19 270x4'
+      - series: 'codex_usage_poll_interval_seconds{account="example-active"}'
+        values: '30x2 210x16 30x4'
     alert_rule_test:
-      - eval_time: 4m45s
-        alertname: ClaudeUsagePollErrors
-        exp_alerts: []
+      - {eval_time: 4m45s, alertname: ClaudeUsagePollErrors, exp_alerts: []}
+      - {eval_time: 4m45s, alertname: ClaudeUsageReadingsStale, exp_alerts: []}
+      - {eval_time: 4m45s, alertname: CodexUsageReadingsStale, exp_alerts: []}
 
-  # Read at 0s, then refused at 45s, 4m30s, 11m15s, 24m, 39m45s, 55m30s,
-  # 71m15s and 87m. An alert that cleared would need 5m to fire again, so a
-  # check every 5m sees any gap.
+  # Read at 0s, then refused at 45s, 4m30s and every 5m45s from there. An alert
+  # that cleared would need 5m to fire again, so a check every 5m sees any gap.
   - name: an account that keeps being refused stays critical at every wait
     interval: 15s
     input_series:
       - series: 'claude_usage_poll_errors_total{account="example-refused", org_id="org-refused"}'
-        values: '_x3 1x14 2x26 3x50 4x62 5x62 6x62 7x62 8x20'
+        values: '_x3 1x14 2x22 3x22 4x22 5x22 6x22 7x22 8x22 9x22 10x22 11x22 12x22 13x22 14x22 15x22 16x22 17x5'
       - series: 'claude_usage_poll_last_success_seconds{account="example-refused", org_id="org-refused"}'
         values: '0x368'
+      - series: 'claude_usage_poll_interval_seconds{account="example-refused", org_id="org-refused"}'
+        values: '30x2 210x14 330x350'
+      - series: 'codex_usage_poll_last_success_seconds{account="example-refused"}'
+        values: '0x368'
+      - series: 'codex_usage_poll_interval_seconds{account="example-refused"}'
+        values: '30x2 210x14 330x350'
     alert_rule_test:
       - eval_time: 12m30s
         alertname: ClaudeUsagePollErrors
@@ -68,3 +85,17 @@ tests:
       - {eval_time: 82m30s, alertname: ClaudeUsagePollErrors, exp_alerts: *refused}
       - {eval_time: 87m30s, alertname: ClaudeUsagePollErrors, exp_alerts: *refused}
       - {eval_time: 92m, alertname: ClaudeUsagePollErrors, exp_alerts: *refused}
+      - eval_time: 32m45s
+        alertname: ClaudeUsageReadingsStale
+        exp_alerts:
+          - exp_labels: {severity: warning, account: example-refused, org_id: org-refused}
+            exp_annotations:
+              summary: Claude usage readings are stale for example-refused
+              description: Account example-refused has had no successful poll for 32m 45s. Its metrics still show the last readings.
+      - eval_time: 32m45s
+        alertname: CodexUsageReadingsStale
+        exp_alerts:
+          - exp_labels: {severity: warning, account: example-refused}
+            exp_annotations:
+              summary: Codex usage readings are stale for example-refused
+              description: Account example-refused has had no successful poll for 32m 45s. Its metrics still show the last readings.

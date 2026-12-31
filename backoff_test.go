@@ -126,13 +126,12 @@ func TestFailedPollsWaitLongerUntilOneSucceeds(t *testing.T) {
 			want  time.Duration
 		}{
 			{refusedByChallenge, 3 * time.Minute},
-			{refusedByService, 6 * time.Minute},
-			{refusedByUnknown, 12 * time.Minute},
-			{refusedByChallenge, 15 * time.Minute},
-			{refusedByChallenge, 15 * time.Minute},
+			{refusedByService, 5 * time.Minute},
+			{refusedByUnknown, 5 * time.Minute},
+			{refusedByChallenge, 5 * time.Minute},
 			{succeed(account.usage), codexPace.ActiveInterval},
 			{refusedByChallenge, 3 * time.Minute},
-			{succeed("not JSON"), 6 * time.Minute},
+			{succeed("not JSON"), 5 * time.Minute},
 		} {
 			account.reply = step.reply
 			account.poll()
@@ -171,6 +170,7 @@ func TestWaitAskedForByTheServiceIsHonoured(t *testing.T) {
 			{"a date in the past", "Thu, 01 Jan 2015 00:00:00 GMT", 3 * time.Minute, 3 * time.Minute},
 			{"unreadable", "soon", 3 * time.Minute, 3 * time.Minute},
 			{"absurdly long", "99999999999999", 24 * time.Hour, 24 * time.Hour},
+			{"a little more than our longest wait", "600", 10 * time.Minute, 10 * time.Minute},
 		} {
 			account.reply = refusedWithRetryAfter(tt.retryAfter)
 			account.poll()
@@ -199,9 +199,9 @@ func TestFailedPollLogSaysWhoRefusedIt(t *testing.T) {
 			dontWant []string
 		}{
 			{"challenge", refusedByChallenge, []string{"HTTP 403", challenge, "next=3m"}, []string{service}},
-			{"service", refusedByService, []string{"HTTP 403", service, "next=6m"}, []string{challenge}},
-			{"neither", refusedByUnknown, []string{"HTTP 502", "next=12m"}, []string{challenge, service}},
-			{"Cloudflare error", refusedByCloudflareError, []string{"HTTP 403", "a Cloudflare error", "next=15m"},
+			{"service", refusedByService, []string{"HTTP 403", service, "next=5m"}, []string{challenge}},
+			{"neither", refusedByUnknown, []string{"HTTP 502", "next=5m"}, []string{challenge, service}},
+			{"Cloudflare error", refusedByCloudflareError, []string{"HTTP 403", "a Cloudflare error", "next=5m"},
 				[]string{challenge, service}},
 		} {
 			account.reply = tt.reply
@@ -254,7 +254,7 @@ func TestRefusedPollersAskLessAndLess(t *testing.T) {
 			if first := transport.sentAt[0]; first != 10*time.Second {
 				t.Errorf("first asked after %v, want 10s", first)
 			}
-			for i, want := range []time.Duration{3 * time.Minute, 6 * time.Minute, 12 * time.Minute, 15 * time.Minute} {
+			for i, want := range []time.Duration{3 * time.Minute, 5 * time.Minute, 5 * time.Minute, 5 * time.Minute} {
 				if got := transport.sentAt[i+1] - transport.sentAt[i]; got < want || got >= want+accountSpread {
 					t.Errorf("wait %d: got %v, want %v and up to %v more", i+1, got, want, accountSpread)
 				}

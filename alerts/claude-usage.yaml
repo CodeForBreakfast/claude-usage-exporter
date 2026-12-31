@@ -43,10 +43,10 @@ groups:
       # still read every few minutes does not fire it. An account never read since
       # the exporter started fires 5 minutes after its second failed poll.
       #
-      # The exporter waits up to 15 minutes between failed polls, so the range is
-      # longer than that. With an idleInterval or a Retry-After above 5 minutes,
-      # one failed poll can be enough. Above 20 minutes, either can outlast the
-      # range, and then the stale or never-read alert is the one to rely on.
+      # The range is longer than the 5 minutes the exporter waits at most between
+      # failed polls. With an idleInterval or a Retry-After above 5 minutes, one
+      # failed poll can be enough. Above 20 minutes, either can outlast the range,
+      # and then the stale or never-read alert is the one to rely on.
       - alert: ClaudeUsagePollErrors
         expr: |
           sum by (account, org_id) (increase(claude_usage_poll_errors_total[20m])) > 0

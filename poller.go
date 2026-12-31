@@ -18,7 +18,7 @@ const (
 	firstRetryWait = 3 * time.Minute
 	// longestRetryWait must stay below the range of the ClaudeUsagePollErrors
 	// alert, or the alert misses an account that keeps failing.
-	longestRetryWait = 15 * time.Minute
+	longestRetryWait = 5 * time.Minute
 
 	// accountSpread keeps accounts from starting together, or from trying again
 	// together once they have been refused together.
