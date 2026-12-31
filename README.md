@@ -144,9 +144,21 @@ already have an older image, run `docker compose pull` or `docker pull` first.
 
 ### Before you sign in
 
-- **The exporter signs in as Codex does,** using the Codex app's identity.
-- **OpenAI does not permit this kind of login for commercial or hosted
-  services.**
+- **The exporter signs in as Codex does,** using the Codex app's identity. It
+  does not run Codex or its app server, and it renews the login by calling
+  OpenAI's refresh service itself.
+- **OpenAI limits app-server authentication.** Its
+  [app-server page](https://learn.chatgpt.com/docs/app-server#auth-endpoints)
+  says: "App-server authentication has never been permitted for commercial or
+  hosted services." It lets people who built a local or open-source application
+  on it keep using it, and recommends moving to Sign in with ChatGPT.
+- **OpenAI's guide for CI/CD runners supports a different way to refresh a
+  login.** The
+  [guide](https://learn.chatgpt.com/codex/auth/ci-cd-auth) has you run Codex
+  and keep the login it refreshes, not call the refresh service yourself. The
+  exporter calls it itself.
+- **We found nothing from OpenAI that settles whether a private tool may do
+  this.** The risk is to your account, so it is yours to weigh.
 - **The quota address is undocumented.** It may change or stop working without
   notice.
 - **Do not share a login between processes.** Renewing a login can replace its
