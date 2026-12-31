@@ -197,7 +197,8 @@
       }
     },
     {
-      "title": "Cumulative Usage \u2014 All Claude Accounts",
+      "title": "Cumulative Usage \u2014 All Accounts",
+      "description": "Adds up the 5-hour (session) and 7-day (weekly) limits of every Claude and Codex account. Each limit counts on its own, so an account with two 7-day limits adds up to 200% to the weekly lines. Codex limits of any other length are left out.",
       "type": "timeseries",
       "gridPos": {
         "h": 8,
@@ -371,22 +372,22 @@
       },
       "targets": [
         {
-          "expr": "sum(claude_usage_session_utilization_percent)",
+          "expr": "sum(claude_usage_session_utilization_percent or codex_usage_limit_utilization_percent{window=\"5h\"})",
           "legendFormat": "Session (actual)",
           "refId": "A"
         },
         {
-          "expr": "sum(claude_usage_weekly_utilization_percent)",
+          "expr": "sum(claude_usage_weekly_utilization_percent or codex_usage_limit_utilization_percent{window=\"7d\"})",
           "legendFormat": "Weekly (actual)",
           "refId": "B"
         },
         {
-          "expr": "sum(clamp_min(clamp_max((1 - (claude_usage_session_reset_seconds - time()) / 18000) * 100, 100), 0) and claude_usage_session_reset_seconds > time())",
+          "expr": "sum(clamp_min(clamp_max((1 - ((claude_usage_session_reset_seconds or codex_usage_limit_reset_seconds{window=\"5h\"}) - time()) / 18000) * 100, 100), 0) and (claude_usage_session_reset_seconds or codex_usage_limit_reset_seconds{window=\"5h\"}) > time())",
           "legendFormat": "Session (ideal)",
           "refId": "C"
         },
         {
-          "expr": "sum(clamp_min(clamp_max((1 - (claude_usage_weekly_reset_seconds - time()) / 604800) * 100, 100), 0) and claude_usage_weekly_reset_seconds > time())",
+          "expr": "sum(clamp_min(clamp_max((1 - ((claude_usage_weekly_reset_seconds or codex_usage_limit_reset_seconds{window=\"7d\"}) - time()) / 604800) * 100, 100), 0) and (claude_usage_weekly_reset_seconds or codex_usage_limit_reset_seconds{window=\"7d\"}) > time())",
           "legendFormat": "Weekly (ideal)",
           "refId": "D"
         },
@@ -1028,7 +1029,79 @@
           },
           "noValue": "Not reported"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^Ideal \u2014 /"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    4,
+                    4
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^(Ideal \u2014 )?codex 5h$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^(Ideal \u2014 )?codex 7d$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#73BF69"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^(Ideal \u2014 )?codex 30d$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FFA6B0"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "tooltip": {
@@ -1049,6 +1122,11 @@
           "expr": "max by (limit, limit_name, window) (codex_usage_limit_utilization_percent{account=~\"$codex_account\"})",
           "legendFormat": "{{limit_name}} {{window}}",
           "refId": "A"
+        },
+        {
+          "expr": "clamp_min(clamp_max((1 - (max by (limit, limit_name, window) (codex_usage_limit_reset_seconds{account=~\"$codex_account\"}) - time()) / on (window) group_left () (label_replace(vector(18000), \"window\", \"5h\", \"\", \"\") or label_replace(vector(604800), \"window\", \"7d\", \"\", \"\") or label_replace(vector(2592000), \"window\", \"30d\", \"\", \"\"))) * 100, 100), 0) and max by (limit, limit_name, window) (codex_usage_limit_reset_seconds{account=~\"$codex_account\"}) > time()",
+          "legendFormat": "Ideal \u2014 {{limit_name}} {{window}}",
+          "refId": "B"
         }
       ]
     },

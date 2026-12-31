@@ -339,12 +339,15 @@ use the default data source, so make your Prometheus the default.
 - **Accounts — Last Read** shows how long ago each account was last read, and
   which Codex accounts need signing in. A reading turns yellow after 10 minutes
   and red after 15. An account that has never been read shows "Never".
-- **Cumulative Usage — All Claude Accounts** and **Claude Priority Ranking**
-  compare and total your Claude accounts.
+- **Cumulative Usage — All Accounts** totals the 5-hour and 7-day limits of your
+  Claude and Codex accounts, beside an ideal line that spends each limit evenly
+  until it resets. Codex limits of any other length are left out.
+- **Claude Priority Ranking** compares your Claude accounts.
 - **Each Claude account** has a row, closed at first, with **Utilization Over
   Time**, **Session** and **Weekly** panels and the time to each reset.
 - **Each Codex account** has a row with **Utilization Over Time** and a
   **Limits** table: every limit the account reports, the percentage used and the
-  time to reset.
+  time to reset. The graph draws a dashed ideal line for each limit with a window
+  of 5 hours, 7 days or 30 days.
 - **Diagnostics**, also closed at first, has **Poll Errors (5m)** and **Poll
   Interval**.
