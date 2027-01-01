@@ -13,7 +13,7 @@
 
         claude-usage-exporter = pkgs.buildGoModule {
           pname = "claude-usage-exporter";
-          version = "0.4.1";
+          version = "0.4.2";
           src = ./.;
           vendorHash = "sha256-M21kNsEUJCkcwmNrdurK0D8jYrbSBi4vsBYxomrfdUw=";
           env.CGO_ENABLED = "0";
